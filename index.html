@@ -537,6 +537,20 @@ function getDateYear(value) {
     const parsed = new Date(raw);
     return Number.isNaN(parsed.getTime()) ? '' : String(parsed.getFullYear());
 }
+function getDateSortValue(value) {
+    const raw = String(value || '').trim();
+    if (!raw) return 0;
+    const sheetsDate = raw.match(/Date\\(\\s*(\\d{4})\\s*,\\s*(\\d{1,2})\\s*,\\s*(\\d{1,2})/i);
+    if (sheetsDate) return new Date(Number(sheetsDate[1]), Number(sheetsDate[2]), Number(sheetsDate[3])).getTime();
+    const iso = raw.match(/^(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})/);
+    if (iso) return new Date(Number(iso[1]), Number(iso[2])-1, Number(iso[3])).getTime();
+    const polish = raw.match(/^(\\d{1,2})[.\\-/](\\d{1,2})[.\\-/](\\d{4})$/);
+    if (polish) return new Date(Number(polish[3]), Number(polish[2])-1, Number(polish[1])).getTime();
+    const yearOnly = raw.match(/^(\\d{4})$/);
+    if (yearOnly) return new Date(Number(yearOnly[1]), 0, 1).getTime();
+    const parsed = new Date(raw);
+    return Number.isNaN(parsed.getTime()) ? 0 : parsed.getTime();
+}
 function getPlaceDates(place) {
     return Array.isArray(place.dates) && place.dates.length ? place.dates : (place.date ? [place.date] : []);
 }
@@ -897,7 +911,7 @@ function nextQuizQuestion(){
         if(actualCount < 2) { quizQuestion.textContent = 'Błąd losowania.'; return; }
 
         const chosen=sample(uniquePlacesByDate, actualCount);
-        const sorted=[...chosen].sort((a,b)=>new Date(a.date)-new Date(b.date));
+        const sorted=[...chosen].sort((a,b)=>getDateSortValue(a.date)-getDateSortValue(b.date));
         const correctAnswer = (qType==='earliest') ? sorted[0] : sorted[sorted.length-1];
 
         quizQuestion.innerHTML= (qType==='earliest')
