@@ -1297,6 +1297,17 @@ function quizPlacesInArea(getArea,area){
     });
 }
 
+function quizPlacesByCountry(){
+    const groups=new Map();
+    allPlaces.forEach(place=>{
+        const countries=new Set(parseCoordsMulti(place.coords||'').map(quizCountryAt).filter(country=>country&&country!=='Polska'));
+        countries.forEach(country=>{
+            if(!groups.has(country))groups.set(country,[]);
+            groups.get(country).push(place);
+        });
+    });
+    return groups;
+}
 function quizCustomOptions(question, options, correctValue, details, placesToShow=[], regionsToShow=[], countriesToShow=[], voivodeshipsToShow=[]){
     quizQuestion.innerHTML='<strong>'+question+'</strong>';quizOptions.innerHTML='';
     sample(options,options.length).forEach(option=>{const b=document.createElement('div');b.className='quiz-option';b.style.textAlign='center';b.textContent=option.label;b.addEventListener('click',()=>{const ok=option.value===correctValue;const msg=ok?'<span style="color:#2ecc71;font-weight:bold">Dobrze!</span>':'<span style="color:#e74c3c;font-weight:bold">Nie tym razem.</span> Poprawna odpowiedź: '+options.find(x=>x.value===correctValue).label+'.';finishAnswer(ok,msg,details||'',placesToShow||[],regionsToShow||[],voivodeshipsToShow||[],countriesToShow||[]);});quizOptions.appendChild(b);});
@@ -1312,6 +1323,8 @@ async function nextQuizQuestion(){
         macroregions:quizEnabledCategories.macroregions&&quizMacroregions.length?['macroregion-presence']:[],
         voivodeships:quizEnabledCategories.voivodeships&&quizVoivodeships.length?['voivodeship','voivodeship-return','voivodeship-presence']:[],
         countries:quizEnabledCategories.countries?[
+            ...(quizCountries.length?['country-presence']:[]),
+            ...(quizCountries.length?['foreign-country-choice']:[]),
             ...(availableForeignTrips.length>=2?['foreign-latest']:[]),
             ...(availableForeignTrips.length>=3?['foreign-between']:[])
         ]:[]
@@ -1437,6 +1450,55 @@ async function nextQuizQuestion(){
         return;
     }
     const trips=quizForeignTrips();
+    if(kind==='foreign-country-choice'){
+        const allCountries=[...new Set(quizCountries.map(quizCountryFeatureName).filter(name=>name&&name!=='Polska'))];
+        const countryPlacesByName=quizPlacesByCountry();
+        const visited=allCountries.filter(country=>(countryPlacesByName.get(country)||[]).length);
+        const notVisited=allCountries.filter(country=>!(countryPlacesByName.get(country)||[]).length);
+        if(!visited.length||notVisited.length<2){quizTotal--;return nextClassicQuizQuestion();}
+        const correct=visited[Math.floor(Math.random()*visited.length)];
+        const options=[correct,...sample(notVisited,2)].map(country=>({value:country,label:country}));
+        const places=countryPlacesByName.get(correct)||[];
+        quizCustomOptions(
+            'Który z tych krajów odwiedziliście?',
+            options,correct,
+            '<div>Odwiedzony kraj: <b>'+correct+'</b></div><div>W bazie znaleziono '+places.length+' wpisów z punktami GPS w tym kraju.</div>',
+            places,[],options.map(option=>option.value)
+        );
+        showQuizAnswerCountries(options.map(option=>option.value));
+        return;
+    }
+    if(kind==='country-presence'){
+        const allCountries=[...new Set(quizCountries.map(quizCountryFeatureName).filter(name=>name&&name!=='Polska'))];
+        const countryPlacesByName=quizPlacesByCountry();
+        const visited=allCountries.filter(country=>(countryPlacesByName.get(country)||[]).length);
+        const notVisited=allCountries.filter(country=>!(countryPlacesByName.get(country)||[]).length);
+        const source=Math.random()<.5?visited:notVisited;
+        const fallback=source.length?source:(visited.length?visited:notVisited);
+        if(!fallback.length){quizTotal--;return nextClassicQuizQuestion();}
+        const country=fallback[Math.floor(Math.random()*fallback.length)];
+        const countryPlaces=countryPlacesByName.get(country)||[];
+        const yes=countryPlaces.length>0;
+        quizQuestion.innerHTML='<strong>Czy byliście kiedyś w kraju <span style="color:#3498db">'+country+'</span>?</strong>';
+        [{value:'yes',label:'Tak'},{value:'no',label:'Nie'}].forEach(option=>{
+            const button=document.createElement('div');
+            button.className='quiz-option';button.style.textAlign='center';button.textContent=option.label;
+            button.addEventListener('click',()=>{
+                const isCorrect=(option.value==='yes')===yes;
+                const answer=yes?'Tak':'Nie';
+                const feedback=isCorrect
+                    ? '<span style="color:#2ecc71;font-weight:bold">Dobrze!</span> Poprawna odpowiedź: <b>'+answer+'</b>.'
+                    : '<span style="color:#e74c3c;font-weight:bold">Nie tym razem.</span> Poprawna odpowiedź: <b>'+answer+'</b>.';
+                const details='<div>Kraj: <b>'+country+'</b></div><div>'+(yes
+                    ? 'Znaleziono <b>'+countryPlaces.length+'</b> wpisów z co najmniej jednym punktem GPS na terytorium tego kraju.'
+                    : 'W danych nie ma punktu GPS w tym kraju. Samo nachodzenie obszaru wizyty na granicę nie jest traktowane jako odwiedzenie kraju.')+'</div>';
+                finishAnswer(isCorrect,feedback,details,countryPlaces,[],[],[country]);
+            });
+            quizOptions.appendChild(button);
+        });
+        showQuizAnswerCountries([country]);
+        return;
+    }
     if(!trips.length){quizTotal--;return nextClassicQuizQuestion();}
     if(kind==='foreign-latest'){
         const last=trips[trips.length-1];
@@ -1679,6 +1741,8 @@ function clearStatsMap(){statsMapLayers.forEach(layer=>{if(map.hasLayer(layer))m
 function statsFeatureName(feature,mode){return mode==='voivodeships'?quizVoivodeshipName(feature):mode==='countries'?quizCountryFeatureName(feature):mode==='macroregions'?quizMacroregionName(feature):'';}
 function statsRecordsForYear(year){return allPlaces.filter(place=>(year==='all'||getPlaceDates(place).some(value=>getDateYear(value)===year))&&(currentEventFilter==='all'||getPlaceEvents(place).some(tag=>tag.toLocaleLowerCase('pl-PL')===String(currentEventFilter).toLocaleLowerCase('pl-PL'))));}
 function statsAreaCounts(records,mode){
+ // Państwa liczymy wyłącznie na podstawie zapisanych punktów GPS.
+ // areaPolygons/otoczki wizyt nigdy nie uczestniczą w przypisaniu kraju.
  const counts=new Map();
  records.forEach(place=>{
   const found=new Set();
@@ -1706,17 +1770,23 @@ function statsDrawMap(mode,year){
    fillColor:macro?(count?'#263f57':'#718596'):(count?'#e6a15b':'#9aa7b2'),
    fillOpacity:macro?(count?.48+.28*(count/max):.035):(count?.10+.36*(count/max):.025)
   }}).addTo(map);
+  const countryMatches=mode==='countries'?records.map(place=>({place,points:parseCoordsMulti(place.coords||'').filter(point=>quizCountryAt(point)===name)})).filter(item=>item.points.length):[];
   if(count){
    const center=layer.getBounds().getCenter();
    const label=L.marker(center,{interactive:false,icon:L.divIcon({className:'stats-map-count',html:'<span>'+count+'</span>',iconSize:[34,24],iconAnchor:[17,12]})}).addTo(map);
    statsMapLayers.push(label);
-   layer.bindTooltip('<b>'+statsEscape(name)+'</b><br>Wpisy wizyt: '+count,{sticky:true});
-   if(mode==='countries'){
-    const matches=records.filter(place=>parseCoordsMulti(place.coords||'').some(point=>quizCountryAt(point)===name));
-    const details=matches.map(place=>'<li>'+statsEscape(place.displayName||place.name||'Bez nazwy')+' <small>('+parseCoordsMulti(place.coords||'').filter(point=>quizCountryAt(point)===name).map(point=>point.lat.toFixed(5)+', '+point.lng.toFixed(5)).join('; ')+')</small></li>').join('');
-    layer.bindPopup('<b>'+statsEscape(name)+' — '+count+' wpisów</b><ol style="padding-left:20px;margin:8px 0">'+details+'</ol>');
-   }
-  }else layer.bindTooltip('<b>'+statsEscape(name)+'</b><br>Brak zapisanych wizyt',{sticky:true});
+   layer.bindTooltip('<b>'+statsEscape(name)+'</b><br>Wpisy wizyt z GPS: '+count,{sticky:true});
+  }else layer.bindTooltip('<b>'+statsEscape(name)+'</b><br>Brak zapisanych punktów GPS',{sticky:true});
+  if(mode==='countries'){
+   const details=countryMatches.map(item=>{
+    const place=item.place,when=place.date||'bez daty';
+    const coords=item.points.map(point=>point.lat.toFixed(5)+', '+point.lng.toFixed(5)).join('; ');
+    return '<li><b>'+statsEscape(place.displayName||place.name||'Bez nazwy')+'</b> <small>('+statsEscape(when)+')</small><br><small>GPS: '+statsEscape(coords)+'</small></li>';
+   }).join('');
+   const popupContent='<b>'+statsEscape(name)+' — '+countryMatches.length+' wpisów z GPS</b>'+
+    (details?'<ol style="padding-left:20px;margin:8px 0;max-height:240px;overflow:auto">'+details+'</ol>':'<p>Brak wpisów z punktami GPS w tym kraju. Sam zasięg obszaru wizyty nie jest zaliczany.</p>');
+   layer.on('click',event=>L.popup({maxWidth:360}).setLatLng(event.latlng).setContent(popupContent).openOn(map));
+  }
   layers.push(layer);statsMapLayers.push(layer);
  });
  if(layers.length){
