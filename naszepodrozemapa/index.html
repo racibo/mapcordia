@@ -170,6 +170,8 @@
             display:inline-block; background:#e74c3c; color:white;
             padding:2px 6px; border-radius:10px; font-size:11px; margin-left:8px;
         }
+        .visit-history { display:flex; flex-wrap:wrap; gap:4px 8px; margin:2px 0 5px; }
+        .visit-record { font-size:12px; color:#ecf0f1; }
         .event-badge {
             display:inline-block; background:#9b59b6; color:white;
             padding:2px 6px; border-radius:10px; font-size:11px; margin-left:4px;
@@ -385,81 +387,53 @@ async function fetchGoogleSheetsData() {
         };
         if (idx.name===-1||idx.coords===-1) { console.error("Brak wymaganych kolumn",h); return []; }
 
-        const groupedPlaces = new Map();
+        // Każdy wiersz pozostaje osobnym zapisem wizyty.
+        // Grupowanie po nazwie służy wyłącznie prezentacji, nigdy scalaniu danych.
+        const visitRecords = [];
 
         for (let i = 1; i < rows.length; i++) {
-            const r = rows[i]; 
+            const r = rows[i];
             if (r.length <= 1) continue;
 
-            let rawName = r[idx.name] || "";
+            const rawName = String(r[idx.name] || "").trim();
             if (!rawName) continue;
 
             let groupName = rawName;
             let subName = "";
             const colonIndex = rawName.indexOf(":");
-            
             if (colonIndex !== -1) {
                 groupName = rawName.substring(0, colonIndex).trim();
                 subName = rawName.substring(colonIndex + 1).trim();
             }
 
-            let coordsStr = r[idx.coords] || "";
-            let rawUrls = idx.photo !== -1 && r[idx.photo] ? r[idx.photo].split(';').map(u=>u.trim()).filter(u=>u) : [];
-            let desc = idx.desc !== -1 ? (r[idx.desc] || "") : "";
-            let date = idx.date !== -1 ? (r[idx.date] || "") : "";
-            let event = idx.event !== -1 ? (r[idx.event] || "") : "";
+            const coords = String(r[idx.coords] || "").trim();
+            if (!coords) continue;
 
-            if (!groupedPlaces.has(groupName)) {
-                let initialAlbums = rawUrls.map(url => ({ url, label: subName || "Album" }));
-                let initialDesc = desc ? (subName ? `<b>${subName}:</b> ${desc}` : desc) : "";
-                
-                groupedPlaces.set(groupName, {
-                    name: groupName,
-                    coordsArr: coordsStr ? [coordsStr] : [],
-                    albums: initialAlbums,
-                    descriptions: initialDesc ? [initialDesc] : [],
-                    date: date,
-                    event: event,
-                    dates: date ? [date] : [],
-                    events: event ? event.split(',').map(t => t.trim()).filter(Boolean) : []
-                });
-            } else {
-                let existing = groupedPlaces.get(groupName);
-                if (coordsStr) existing.coordsArr.push(coordsStr);
-                
-                rawUrls.forEach(url => {
-                    existing.albums.push({ url, label: subName || "Album" });
-                });
-                
-                if (desc) {
-                    existing.descriptions.push(subName ? `<b>${subName}:</b> ${desc}` : desc);
-                }
-                
-                if (date && !existing.dates.includes(date)) existing.dates.push(date);
-                if (!existing.date && date) existing.date = date;
+            const rawUrls = idx.photo !== -1 && r[idx.photo]
+                ? r[idx.photo].split(';').map(u => u.trim()).filter(Boolean)
+                : [];
+            const description = idx.desc !== -1 ? String(r[idx.desc] || "").trim() : "";
+            const date = idx.date !== -1 ? String(r[idx.date] || "").trim() : "";
+            const event = idx.event !== -1 ? String(r[idx.event] || "").trim() : "";
+            const events = [...new Set(event.split(',').map(t => t.trim()).filter(Boolean))];
 
-                if (event) {
-                    event.split(',').map(t => t.trim()).filter(Boolean).forEach(tag => {
-                        if (!existing.events.some(v => v.toLowerCase() === tag.toLowerCase())) existing.events.push(tag);
-                    });
-                    existing.event = existing.events.join(', ');
-                }
-            }
+            visitRecords.push({
+                recordId: i,
+                name: groupName,
+                displayName: rawName,
+                subName,
+                coords,
+                albums: rawUrls.map(url => ({ url, label: subName || "Album" })),
+                description: description && subName ? `<b>${subName}:</b> ${description}` : description,
+                date,
+                dates: date ? [date] : [],
+                event,
+                events
+            });
         }
 
-        const finalPlaces = Array.from(groupedPlaces.values()).map(g => ({
-            name: g.name,
-            coords: g.coordsArr.join(";"),
-            albums: g.albums,
-            description: g.descriptions.join('<div style="margin: 8px 0; border-top: 1px solid #34495e;"></div>'),
-            date: g.date,
-            dates: g.dates,
-            event: g.event,
-            events: g.events
-        }));
-
         // Brak daty nie może usuwać miejsca z mapy.
-        return finalPlaces.filter(p => p.name && p.coords);
+        return visitRecords.filter(p => p.name && p.coords);
     } catch(e) { console.error("Błąd pobierania:",e); return []; }
 }
 
@@ -562,6 +536,20 @@ function getDateYear(value) {
     if (year) return year[1];
     const parsed = new Date(raw);
     return Number.isNaN(parsed.getTime()) ? '' : String(parsed.getFullYear());
+}
+function getDateSortValue(value) {
+    const raw = String(value || '').trim();
+    if (!raw) return 0;
+    const sheetsDate = raw.match(/Date\(\s*(\d{4})\s*,\s*(\d{1,2})\s*,\s*(\d{1,2})/i);
+    if (sheetsDate) return new Date(Number(sheetsDate[1]), Number(sheetsDate[2]), Number(sheetsDate[3])).getTime();
+    const iso = raw.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+    if (iso) return new Date(Number(iso[1]), Number(iso[2])-1, Number(iso[3])).getTime();
+    const polish = raw.match(/^(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{4})$/);
+    if (polish) return new Date(Number(polish[3]), Number(polish[2])-1, Number(polish[1])).getTime();
+    const yearOnly = raw.match(/^(\d{4})$/);
+    if (yearOnly) return new Date(Number(yearOnly[1]), 0, 1).getTime();
+    const parsed = new Date(raw);
+    return Number.isNaN(parsed.getTime()) ? 0 : parsed.getTime();
 }
 function getPlaceDates(place) {
     return Array.isArray(place.dates) && place.dates.length ? place.dates : (place.date ? [place.date] : []);
@@ -708,52 +696,58 @@ function buildAlbumButtons(albums, groupName){
     }).join('');
 }
 
+function getVisibleGroupRecords(placeData) {
+    return allPlaces.filter(record =>
+        record.name === placeData.name &&
+        (currentYearFilter === 'all' || getPlaceDates(record).some(value => getDateYear(value) === currentYearFilter)) &&
+        (currentEventFilter === 'all' || getPlaceEvents(record).some(tag => tag.toLowerCase() === currentEventFilter.toLowerCase()))
+    );
+}
+
 function updateInfoPanel(placeData){
-    const el=document.getElementById('info-content');
-    const descTextLength = placeData.description ? placeData.description.replace(/<[^>]+>/g, '').length : 0;
-    const hasLong = descTextLength > 120;
-    
-    let descHTML='';
-    if(placeData.description){
-        descHTML = hasLong
-            ? `<div class="description">${placeData.description.substring(0,120).replace(/<[^>]*>?/gm, '')}...
-               <span class="read-more" onclick="openDescriptionModal(window.selectedPlace)">czytaj więcej</span></div>`
-            : `<div class="description">${placeData.description}</div>`;
-    }
-    
-    const albumBtns=buildAlbumButtons(placeData.albums, placeData.name);
-    const searchLink=`<a href="https://www.google.pl/search?q=${encodeURIComponent(placeData.name+' '+(placeData.date?new Date(placeData.date).getFullYear():''))} zdjęcia"
+    const el = document.getElementById('info-content');
+    const history = getVisibleGroupRecords(placeData);
+    const descriptions = history.map(record => record.description).filter(Boolean);
+    const albums = history.flatMap(record => record.albums || []);
+    const description = descriptions.join('<div style="margin:8px 0;border-top:1px solid #34495e;"></div>');
+    const descTextLength = description.replace(/<[^>]+>/g, '').length;
+    const descHTML = description
+        ? (descTextLength > 120
+            ? `<div class="description">${description.substring(0,120).replace(/<[^>]*>?/gm, '')}...
+                <span class="read-more" onclick="openDescriptionModal(window.selectedPlace)">czytaj więcej</span></div>`
+            : `<div class="description">${description}</div>`)
+        : '';
+
+    const albumBtns = buildAlbumButtons(albums, placeData.name);
+    const latestYear = history.map(record => getPlaceDates(record).map(getDateYear).filter(Boolean)).flat().sort().pop() || '';
+    const searchLink = `<a href="https://www.google.pl/search?q=${encodeURIComponent(placeData.name+' '+latestYear)} zdjęcia"
         target="_blank" class="btn btn-secondary"><i class="fas fa-search"></i> Szukaj</a>`;
-    
-    const dateBadge=placeData.date?`<span class="date-badge">${placeData.date}</span>`:'';
-    
-    // Renderowanie wielu klikalnych tagów z kolumny wydarzenie
-    let eventBadges = '';
-    const placeEvents = getPlaceEvents(placeData);
-    if (placeEvents.length) {
-        eventBadges = placeEvents
-            .map(t => `<span class="event-badge clickable-tag" data-tag="${t}" style="cursor:pointer;" title="Pokaż tylko: ${t}">${t}</span>`)
-            .join(' ');
-    }
-    
-    el.innerHTML=`
+
+    const historyHTML = history.map(record => {
+        const label = record.subName ? `<b>${record.subName}</b> · ` : '';
+        const date = record.date ? `<span class="date-badge">${record.date}</span>` : '';
+        const tags = getPlaceEvents(record).map(tag =>
+            `<span class="event-badge clickable-tag" data-tag="${tag}" style="cursor:pointer;" title="Pokaż tylko: ${tag}">${tag}</span>`
+        ).join(' ');
+        return `<div class="visit-record">${label}${date} ${tags}</div>`;
+    }).join('');
+
+    el.innerHTML = `
         <div class="place-info">
             <div class="place-details">
-                <h3 style="display:flex; align-items:center; flex-wrap:wrap; gap:4px;">
-                    ${placeData.name} ${dateBadge} ${eventBadges}
-                </h3>
+                <h3>${placeData.name}</h3>
+                <div class="visit-history">${historyHTML}</div>
                 ${descHTML}
             </div>
             <div class="place-actions">${albumBtns}${searchLink}</div>
         </div>`;
 
-    // Podpięcie zdarzenia kliknięcia w tag wewnątrz dolnego panelu info
     el.querySelectorAll('.clickable-tag').forEach(badge => {
         badge.addEventListener('click', function() {
             const tag = this.dataset.tag;
             currentEventFilter = tag;
             const eventSelect = document.getElementById('event-filter');
-            if (eventSelect) eventSelect.value = tag; // Synchronizacja z selektorem w menu
+            if (eventSelect) eventSelect.value = tag;
             applyFilters();
         });
     });
@@ -837,7 +831,7 @@ function showQuizPlacesOnMap(places, showDetails = false){
         const m = L.marker([center.lat,center.lng], {icon: markerIcon}).addTo(map);
         
         if(showDetails) {
-            let label = `<b>${place.name}</b><br>${place.date}`;
+            let label = `<b>${place.displayName || place.name}</b><br>${place.date}`;
             m.bindTooltip(label, {
                 permanent: true, direction: 'top', offset: [0, -10], className: 'quiz-tooltip'
             }).openTooltip();
@@ -878,9 +872,9 @@ function nextQuizQuestion(){
 
     if (qType === 'year') {
         const targetPlace = eligible[Math.floor(Math.random() * eligible.length)];
-        const correctYear = new Date(targetPlace.date).getFullYear().toString();
+        const correctYear = getDateYear(targetPlace.date);
         
-        const allYears = [...new Set(eligible.map(p=>new Date(p.date).getFullYear().toString()))];
+        const allYears = [...new Set(eligible.map(p=>getDateYear(p.date)).filter(Boolean))];
         const wrongYears = allYears.filter(y => y !== correctYear);
         
         const actualOptionsCount = wrongYears.length >= optionsCount - 1 ? optionsCount : wrongYears.length + 1;
@@ -888,7 +882,7 @@ function nextQuizQuestion(){
         const chosenWrong = sample(wrongYears, actualOptionsCount - 1);
         const options = [correctYear, ...chosenWrong].sort(() => Math.random() - 0.5);
 
-        quizQuestion.innerHTML=`<strong>W którym roku odwiedziliście to miejsce:<br><span style="color:#3498db">${targetPlace.name}</span>?</strong>`;
+        quizQuestion.innerHTML=`<strong>W którym roku odwiedziliście to miejsce:<br><span style="color:#3498db">${targetPlace.displayName || targetPlace.name}</span>?</strong>`;
         
         options.forEach(opt => {
             const btn=document.createElement('div');
@@ -917,7 +911,7 @@ function nextQuizQuestion(){
         if(actualCount < 2) { quizQuestion.textContent = 'Błąd losowania.'; return; }
 
         const chosen=sample(uniquePlacesByDate, actualCount);
-        const sorted=[...chosen].sort((a,b)=>new Date(a.date)-new Date(b.date));
+        const sorted=[...chosen].sort((a,b)=>getDateSortValue(a.date)-getDateSortValue(b.date));
         const correctAnswer = (qType==='earliest') ? sorted[0] : sorted[sorted.length-1];
 
         quizQuestion.innerHTML= (qType==='earliest')
@@ -938,20 +932,20 @@ function nextQuizQuestion(){
 }
 
 function handlePlaceAnswer(chosenPlace, correctPlace, allOptions){
-    const isCorrect = (chosenPlace.name === correctPlace.name);
+    const isCorrect = (chosenPlace.recordId != null && correctPlace.recordId != null) ? chosenPlace.recordId === correctPlace.recordId : chosenPlace.name === correctPlace.name;
     
     let detailsHTML = allOptions.map((p, idx) => {
-        let icon = (p.name === correctPlace.name) ? '✅' : ((p.name === chosenPlace.name && !isCorrect) ? '❌' : '');
+        let icon = ((p.recordId != null && correctPlace.recordId != null) ? p.recordId === correctPlace.recordId : p.name === correctPlace.name) ? '✅' : (((p.recordId != null && chosenPlace.recordId != null) ? p.recordId === chosenPlace.recordId : p.name === chosenPlace.name) && !isCorrect) ? '❌' : '';
         return `
             <div style="font-size:13px; margin-bottom:4px;">
-               <span style="color:${QUIZ_COLORS[idx % QUIZ_COLORS.length]}">●</span> <b>${p.name}</b> ${icon}<br>
+               <span style="color:${QUIZ_COLORS[idx % QUIZ_COLORS.length]}">●</span> <b>${p.displayName || p.name}</b> ${icon}<br>
                <span style="color:#bdc3c7; font-size:11px; margin-left:14px;">Data: ${p.date}</span>
             </div>`;
     }).join('');
 
     const feedback = isCorrect 
-        ? `<span style="color:#2ecc71; font-weight:bold;">Dobrze!</span> To było ${correctPlace.name}.`
-        : `<span style="color:#e74c3c; font-weight:bold;">Pudło.</span> Prawidłowo: ${correctPlace.name}.`;
+        ? `<span style="color:#2ecc71; font-weight:bold;">Dobrze!</span> To było ${correctPlace.displayName || correctPlace.name}.`
+        : `<span style="color:#e74c3c; font-weight:bold;">Pudło.</span> Prawidłowo: ${correctPlace.displayName || correctPlace.name}.`;
 
     finishAnswer(isCorrect, feedback, detailsHTML, allOptions);
 }
@@ -961,7 +955,7 @@ function handleYearAnswer(chosenYear, correctYear, targetPlace){
     
     let detailsHTML = `
         <div style="font-size:13px; margin-bottom:4px;">
-            <b>${targetPlace.name}</b><br>
+            <b>${targetPlace.displayName || targetPlace.name}</b><br>
             Prawidłowa data wizyty: <span style="color:#3498db">${targetPlace.date}</span>
         </div>`;
 
