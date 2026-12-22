@@ -1733,11 +1733,18 @@ async function renderTravelStats(){
  </div>
  <h3 class="stats-section-title">Porównanie lat i tagów</h3>
  <div class="stats-note">„Wakacje” = wpis z tagiem zawierającym słowo „wakacje”. „Inne tagi” = wpis z co najmniej jednym innym tagiem. Wpis z kilkoma tagami może trafić do obu grup; to częstość oznaczeń, a nie liczba rozłącznych wyjazdów.</div>
- <div id="stats-year-tags">${annualRows.map(([year,value])=>'<div class="stats-year-row"><b>'+year+'</b><div class="stats-year-bars"><div class="stats-year-line"><span>Wakacje</span><i style="--bar-width:'+value.vacation/maxAnnual*100+'%"></i><b>'+value.vacation+'</b></div><div class="stats-year-line"><span>Inne tagi</span><i style="--bar-width:'+value.other/maxAnnual*100+'%"></i><b>'+value.other+'</b></div></div><small>'+value.total+' wpisów łącznie</small></div>').join('')||'<div class="stats-note">Brak datowanych wpisów.</div>'}</div>
+ <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0"><label for="stats-year-from" style="font-size:12px">Od roku:</label><select id="stats-year-from" class="menu-select">${years.map(year=>'<option value="'+year+'">'+year+'</option>').join('')}</select><label for="stats-year-to" style="font-size:12px">Do roku:</label><select id="stats-year-to" class="menu-select">${years.map(year=>'<option value="'+year+'">'+year+'</option>').join('')}</select></div><div id="stats-year-tags">${annualRows.map(([year,value])=>'<div class="stats-year-row" data-year="'+year+'"><b>'+year+'</b><div class="stats-year-bars"><div class="stats-year-line"><span>Wakacje</span><i style="--bar-width:'+value.vacation/maxAnnual*100+'%"></i><b>'+value.vacation+'</b></div><div class="stats-year-line"><span>Inne tagi</span><i style="--bar-width:'+value.other/maxAnnual*100+'%"></i><b>'+value.other+'</b></div></div><small>'+value.total+' wpisów łącznie</small></div>').join('')||'<div class="stats-note">Brak datowanych wpisów.</div>'}</div>
  `;
  const modeSelect=document.getElementById('stats-map-mode'),yearSelect=document.getElementById('stats-map-year');
  const updateMap=()=>statsDrawMap(modeSelect.value,yearSelect.value);
  modeSelect.addEventListener('change',updateMap);yearSelect.addEventListener('change',updateMap);updateMap();
+ const fromSelect=document.getElementById('stats-year-from'),toSelect=document.getElementById('stats-year-to');
+ if(years.length){fromSelect.value=years[0];toSelect.value=years[years.length-1];}
+ const filterAnnualRows=()=>{
+  const from=Number(fromSelect.value||years[0]),to=Number(toSelect.value||years[years.length-1]),min=Math.min(from,to),max=Math.max(from,to);
+  document.querySelectorAll('#stats-year-tags .stats-year-row').forEach(row=>{const year=Number(row.dataset.year);row.style.display=year>=min&&year<=max?'grid':'none';});
+ };
+ fromSelect.addEventListener('change',filterAnnualRows);toSelect.addEventListener('change',filterAnnualRows);filterAnnualRows();
 }
 document.getElementById('stats-btn').addEventListener('click',async()=>{
     const panel=document.getElementById('stats-panel');
