@@ -871,7 +871,6 @@ let quizGeoPromise=null, quizRegions=[], quizVoivodeships=[], quizCountries=[];
 function quizPointInRing(point,ring){let inside=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const a=ring[i],b=ring[j];if(((a[1]>point[1])!==(b[1]>point[1]))&&(point[0]<(b[0]-a[0])*(point[1]-a[1])/(b[1]-a[1])+a[0]))inside=!inside;}return inside;}
 function quizPointInGeometry(point,g){if(!g)return false;const ps=g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[];return ps.some(p=>quizPointInRing(point,p[0])&&!p.slice(1).some(h=>quizPointInRing(point,h)));}
 function quizDistanceToRingMeters(point,ring){const sx=111320*Math.cos(point[1]*Math.PI/180),sy=111320;let min=Infinity;for(let i=0;i<ring.length;i++){const a=ring[i],b=ring[(i+1)%ring.length],ax=(a[0]-point[0])*sx,ay=(a[1]-point[1])*sy,bx=(b[0]-point[0])*sx,by=(b[1]-point[1])*sy,dx=bx-ax,dy=by-ay,d=dx*dx+dy*dy,t=d?Math.max(0,Math.min(1,-(ax*dx+ay*dy)/d)):0;min=Math.min(min,Math.hypot(ax+t*dx,ay+t*dy));}return min;}
-function quizCountryAt(p){const point=[p.lng,p.lat],f=quizCountries.find(x=>quizPointInGeometry(point,x.geometry));if(!f)return '';const polys=f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates||[];let d=Infinity;polys.forEach(poly=>(poly||[]).forEach(r=>d=Math.min(d,quizDistanceToRingMeters(point,r))));if(d<5000)return '';const raw=f.properties.ADMIN||f.properties.NAME||'';return QUIZ_COUNTRY_NAMES[raw]||raw;}
 const QUIZ_COUNTRY_NAMES={
 'Poland':'Polska','Lithuania':'Litwa','Russia':'Rosja','Germany':'Niemcy','Hungary':'Węgry','Portugal':'Portugalia',
 'Czechia':'Czechy','Czech Republic':'Czechy','Slovakia':'Słowacja','Ukraine':'Ukraina','Belarus':'Białoruś',
@@ -1161,7 +1160,7 @@ async function nextQuizQuestion(){
         const opts=trips.map(t=>({value:String(t.startDate),label:new Date(t.startDate).toLocaleDateString('pl-PL')+' · '+t.countries.join(', ')}));
         if(opts.length<2){quizTotal--;return nextClassicQuizQuestion();}
         quizCustomOptions('Kiedy rozpoczęła się ostatnia wycieczka zagraniczna?',opts,correct,'<div>'+opts.find(x=>x.value===correct).label+'</div>',last.visits.map(v=>v.place));
-        showQuizPlacesOnMap(last.visits.map(v=>v.place),false);showQuizAnswerCountries(last.countries);showQuizAnswerCountries(last.countries);return;
+        showQuizPlacesOnMap(last.visits.map(v=>v.place),false);showQuizAnswerCountries(last.countries);return;
     }
     const between=[];for(let i=0;i<trips.length-2;i++){const middle=trips[i+1];const before=trips[i],after=trips[i+2];middle.countries.forEach(c=>between.push({middle,before,after,country:c}));}
     if(!between.length){quizTotal--;return nextClassicQuizQuestion();}
