@@ -1085,9 +1085,9 @@ function showQuizPlacesOnMap(places, showDetails = false){
     else if(bounds.length===1) map.setView(bounds[0],13);
 }
 
-function quizCustomOptions(question, options, correctValue, details, placesToShow=[], regionsToShow=[], countriesToShow=[]){
+function quizCustomOptions(question, options, correctValue, details, placesToShow=[], regionsToShow=[], countriesToShow=[], voivodeshipsToShow=[]){
     quizQuestion.innerHTML='<strong>'+question+'</strong>';quizOptions.innerHTML='';
-    sample(options,options.length).forEach(option=>{const b=document.createElement('div');b.className='quiz-option';b.style.textAlign='center';b.textContent=option.label;b.addEventListener('click',()=>{const ok=option.value===correctValue;const msg=ok?'<span style="color:#2ecc71;font-weight:bold">Dobrze!</span>':'<span style="color:#e74c3c;font-weight:bold">Nie tym razem.</span> Poprawna odpowiedź: '+options.find(x=>x.value===correctValue).label+'.';finishAnswer(ok,msg,details||'',placesToShow||[],regionsToShow||[]);if(countriesToShow.length)showQuizAnswerCountries(countriesToShow);});quizOptions.appendChild(b);});
+    sample(options,options.length).forEach(option=>{const b=document.createElement('div');b.className='quiz-option';b.style.textAlign='center';b.textContent=option.label;b.addEventListener('click',()=>{const ok=option.value===correctValue;const msg=ok?'<span style="color:#2ecc71;font-weight:bold">Dobrze!</span>':'<span style="color:#e74c3c;font-weight:bold">Nie tym razem.</span> Poprawna odpowiedź: '+options.find(x=>x.value===correctValue).label+'.';finishAnswer(ok,msg,details||'',placesToShow||[],regionsToShow||[],voivodeshipsToShow||[]);if(countriesToShow.length)showQuizAnswerCountries(countriesToShow);});quizOptions.appendChild(b);});
 }
 async function nextQuizQuestion(){
     await loadQuizGeography();
@@ -1123,7 +1123,7 @@ async function nextQuizQuestion(){
         const question=kind==='region'
             ? 'W jakim regionie leży <span style="color:#3498db">'+placeName+'</span>?'
             : 'W jakim województwie leży <span style="color:#3498db">'+placeName+'</span>?';
-        quizCustomOptions(question,opts,answer,'<div><b>'+placeName+'</b> · '+answer+'</div>',[target.place],kind==='region'?opts.map(x=>x.value):[]);
+        quizCustomOptions(question,opts,answer,'<div><b>'+placeName+'</b> · '+(kind==='region'?'region: ':'województwo: ')+'<b>'+answer+'</b></div>',[target.place],kind==='region'?opts.map(x=>x.value):[],[],kind==='region'?[]:[answer]);
         showQuizPlacesOnMap([target.place],true);
         if(kind==='region')showQuizAnswerRegions(opts.map(x=>x.value));else showQuizAnswerVoivodeships(opts.map(x=>x.value));
         return;
@@ -1139,7 +1139,7 @@ async function nextQuizQuestion(){
         quizQuestion.innerHTML='<strong>Czy kiedykolwiek byliście w '+label+' <span style="color:#3498db">'+areaLabel+'</span>?</strong>';
         const areaPlaces=dated.filter(p=>parseCoordsMulti(p.coords).some(point=>getArea(point)===area));
         if(kind==='region-presence')showQuizAnswerRegions([area]);else showQuizAnswerVoivodeships([area]);
-        [{value:'yes',label:'Tak'},{value:'no',label:'Nie'}].forEach(x=>{const b=document.createElement('div');b.className='quiz-option';b.style.textAlign='center';b.textContent=x.label;b.addEventListener('click',()=>finishAnswer((x.value==='yes')===yes,yes?'Tak — ten obszar występuje w zapisach wizyt.':'Nie — nie ma go w zapisach odwiedzonych miejsc.','<div>Region: <b>'+area+'</b></div>',yes?areaPlaces:[],kind==='region-presence'?[area]:[],kind==='voivodeship-presence'?[area]:[]));quizOptions.appendChild(b);});
+        [{value:'yes',label:'Tak'},{value:'no',label:'Nie'}].forEach(x=>{const b=document.createElement('div');b.className='quiz-option';b.style.textAlign='center';b.textContent=x.label;b.addEventListener('click',()=>finishAnswer((x.value==='yes')===yes,yes?'Tak — ten obszar występuje w zapisach wizyt.':'Nie — nie ma go w zapisach odwiedzonych miejsc.','<div>'+(kind==='region-presence'?'Region: ':'Województwo: ')+'<b>'+area+'</b></div>',yes?areaPlaces:[],kind==='region-presence'?[area]:[],kind==='voivodeship-presence'?[area]:[]));quizOptions.appendChild(b);});
         return;
     }
     if(kind==='voivodeship-return'){
