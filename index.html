@@ -966,8 +966,8 @@ async function nextQuizQuestion(){
         const opts=[answer,...distractors].map(x=>({value:x,label:x}));
         const placeName=target.place.displayName||target.place.name;
         const question=kind==='region'
-            ? 'W jakim regionie leży miejsce: <span style="color:#3498db">'+placeName+'</span>?'
-            : 'W jakim województwie leży miejsce: <span style="color:#3498db">'+placeName+'</span>?';
+            ? 'W jakim regionie leży <span style="color:#3498db">'+placeName+'</span>?'
+            : 'W jakim województwie leży <span style="color:#3498db">'+placeName+'</span>?';
         quizCustomOptions(question,opts,answer,'<div><b>'+placeName+'</b> · '+answer+'</div>');
         showQuizPlacesOnMap([target.place],true);
         return;
