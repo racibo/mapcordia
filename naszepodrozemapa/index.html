@@ -1139,19 +1139,31 @@ async function nextQuizQuestion(){
         quizQuestion.innerHTML='<strong>Czy kiedykolwiek byliście w '+label+' <span style="color:#3498db">'+areaLabel+'</span>?</strong>';
         const areaPlaces=dated.filter(p=>parseCoordsMulti(p.coords).some(point=>getArea(point)===area));
         if(kind==='region-presence')showQuizAnswerRegions([area]);else showQuizAnswerVoivodeships([area]);
-        [{value:'yes',label:'Tak'},{value:'no',label:'Nie'}].forEach(x=>{const b=document.createElement('div');b.className='quiz-option';b.style.textAlign='center';b.textContent=x.label;b.addEventListener('click',()=>finishAnswer((x.value==='yes')===yes,yes?'Tak — ten obszar występuje w zapisach wizyt.':'Nie — nie ma go w zapisach odwiedzonych miejsc.','<div>'+area+'</div>',yes?areaPlaces:[],kind==='region-presence'?[area]:[]));quizOptions.appendChild(b);});
+        [{value:'yes',label:'Tak'},{value:'no',label:'Nie'}].forEach(x=>{const b=document.createElement('div');b.className='quiz-option';b.style.textAlign='center';b.textContent=x.label;b.addEventListener('click',()=>finishAnswer((x.value==='yes')===yes,yes?'Tak — ten obszar występuje w zapisach wizyt.':'Nie — nie ma go w zapisach odwiedzonych miejsc.','<div>Region: <b>'+area+'</b></div>',yes?areaPlaces:[],kind==='region-presence'?[area]:[],kind==='voivodeship-presence'?[area]:[]));quizOptions.appendChild(b);});
         return;
     }
     if(kind==='voivodeship-return'){
         const located=dated.map(place=>({place,area:quizAreaForPlace(place,quizVoivodeshipAt)})).filter(x=>x.area);
-        const candidates=located.filter(x=>located.some(y=>y.area===x.area&&getDateSortValue(y.place.date)>getDateSortValue(x.place.date)));
-        const pool=candidates.length?candidates:located;
-        if(!pool.length){quizTotal--;return nextClassicQuizQuestion();}
-        const target=pool[Math.floor(Math.random()*pool.length)];
+        if(!located.length){quizTotal--;return nextClassicQuizQuestion();}
+        // Losujemy dowolną wizytę, aby możliwe były zarówno odpowiedzi „Tak”, jak i „Nie”.
+        const target=located[Math.floor(Math.random()*located.length)];
         const later=located.filter(x=>x.area===target.area&&getDateSortValue(x.place.date)>getDateSortValue(target.place.date));
-        const yes=later.length>0;quizQuestion.innerHTML='<strong>Po wizycie w <span style="color:#3498db">'+target.place.name+'</span> ('+target.area+') byliście jeszcze kiedyś w tym województwie?</strong>';
-        [{value:'yes',label:'Tak'},{value:'no',label:'Nie'}].forEach(a=>{const b=document.createElement('div');b.className='quiz-option';b.style.textAlign='center';b.textContent=a.label;b.addEventListener('click',()=>finishAnswer((a.value==='yes')===yes,yes?'Tak — późniejsza wizyta: '+later[0].place.date:'Nie ma późniejszej wizyty w tym województwie.','<div>'+target.area+' · '+target.place.date+'</div>',[target.place,...later.slice(0,2).map(x=>x.place)]));quizOptions.appendChild(b);});
-        showQuizPlacesOnMap([target.place,...later.slice(0,2).map(x=>x.place)],false);showQuizAnswerVoivodeships([target.area]);return;
+        const yes=later.length>0;
+        const laterPlaces=later.slice(0,2).map(x=>x.place);
+        quizQuestion.innerHTML='<strong>Po wizycie w <span style="color:#3498db">'+(target.place.displayName||target.place.name)+'</span> ('+target.area+') byliście jeszcze później w tym województwie?</strong>';
+        [{value:'yes',label:'Tak'},{value:'no',label:'Nie'}].forEach(a=>{
+            const b=document.createElement('div');b.className='quiz-option';b.style.textAlign='center';b.textContent=a.label;
+            b.addEventListener('click',()=>{
+                const answerDetails=yes
+                    ? '<div><b>Prawidłowa odpowiedź: Tak.</b> Późniejsza wizyta: '+later[0].place.date+'.</div><div>Województwo: <b>'+target.area+'</b> · pierwsza wizyta: '+target.place.date+'</div>'
+                    : '<div><b>Prawidłowa odpowiedź: Nie.</b> Nie ma późniejszej wizyty w tym województwie.</div><div>Województwo: <b>'+target.area+'</b> · wizyta: '+target.place.date+'</div>';
+                finishAnswer((a.value==='yes')===yes,answerDetails,answerDetails,[target.place,...laterPlaces],[],[target.area]);
+            });
+            quizOptions.appendChild(b);
+        });
+        showQuizPlacesOnMap([target.place,...laterPlaces],false);
+        showQuizAnswerVoivodeships([target.area]);
+        return;
     }
     const trips=quizForeignTrips();
     if(!trips.length){quizTotal--;return nextClassicQuizQuestion();}
@@ -1315,14 +1327,16 @@ function quizAlbumLinks(places){
     if(!albums.length)return '';
     return albums.map((a,i)=>'<a href="'+a.url+'" target="_blank" rel="noopener noreferrer" class="btn btn-album"><i class="fas fa-images"></i> '+(i===0?'Zobacz zdjęcia z tej wycieczki':('Album '+(i+1)))+'</a>').join('');
 }
-function finishAnswer(isCorrect, feedbackText, detailsHTML, placesToShow, regionsToShow=[]) {
+function finishAnswer(isCorrect, feedbackText, detailsHTML, placesToShow, regionsToShow=[], voivodeshipsToShow=[]) {
     if(isCorrect) quizScore++;
     quizOverlay.classList.remove('visible');
     showQuizPlacesOnMap(placesToShow, true);
     showQuizAnswerRegions(regionsToShow);
+    showQuizAnswerVoivodeships(voivodeshipsToShow);
 
     const infoContent = document.getElementById('info-content');
     infoContent.innerHTML = `
+        ${detailsHTML ? '<div class="quiz-answer-details" style="margin-bottom:10px;padding:8px 10px;background:rgba(255,255,255,.08);border-radius:6px;line-height:1.45">' + detailsHTML + '</div>' : ''}
         <div class="quiz-result-row">
             ${quizAlbumLinks(placesToShow)}
             <button class="btn btn-secondary" id="btn-end-q">Zakończ Quiz</button>
