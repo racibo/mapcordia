@@ -86,7 +86,25 @@
         .info-content { padding:8px 16px; }
         .quiz-result-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
         .quiz-result-row .btn { margin:0; }
-        .quiz-result-row #btn-next-q { margin-left:auto; }
+        #quiz-next-map { display:none; position:absolute; z-index:850; left:50%; top:50%; transform:translate(-50%,-50%); border:2px solid rgba(255,255,255,.9); border-radius:999px; padding:15px 25px; background:#20a85a; color:#fff; font-size:17px; font-weight:800; cursor:pointer; box-shadow:0 6px 24px rgba(0,0,0,.55),0 0 0 7px rgba(32,168,90,.22); transition:transform .18s,background .18s; }
+        #quiz-next-map.visible { display:block; animation:quizNextPop .28s ease-out; }
+        #quiz-next-map:hover { background:#168747; transform:translate(-50%,-50%) scale(1.06); }
+        @keyframes quizNextPop { from { opacity:0; transform:translate(-50%,-46%) scale(.88); } to { opacity:1; transform:translate(-50%,-50%) scale(1); } }
+        #stats-panel { display:none; max-height:34vh; overflow:auto; padding:14px 18px; color:#ecf0f1; background:#22313f; border-bottom:1px solid #34495e; }
+        #stats-panel.visible { display:block; animation:statsFadeIn .35s ease-out; }
+        @keyframes statsFadeIn { from { opacity:0; transform:translateY(-8px); } to { opacity:1; transform:translateY(0); } }
+        .stats-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
+        .stats-card { background:#2c3e50; border:1px solid #40566b; border-radius:10px; padding:12px 14px; min-width:0; }
+        .stats-value { font-size:25px; font-weight:800; color:#f0b27a; line-height:1.15; }
+        .stats-label { margin-top:5px; font-size:12px; color:#bdc3c7; }
+        .stats-section-title { margin:14px 0 8px; font-size:14px; color:#f0b27a; }
+        .stats-rank { display:grid; grid-template-columns:minmax(90px,1fr) minmax(70px,2fr) 28px; gap:9px; align-items:center; margin:7px 0; font-size:12px; }
+        .stats-rank-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        .stats-bar { height:8px; border-radius:10px; background:#17232e; overflow:hidden; }
+        .stats-bar-fill { display:block; height:100%; width:var(--bar-width); border-radius:10px; background:linear-gradient(90deg,#3498db,#2ecc71); animation:statsBarGrow .9s ease-out both; }
+        @keyframes statsBarGrow { from { width:0; } to { width:var(--bar-width); } }
+        .stats-note { color:#bdc3c7; font-size:11px; margin-top:8px; }
+        @media (max-width:768px) { #quiz-next-map { top:58%; padding:13px 20px; font-size:15px; } #stats-panel { max-height:42vh; padding:10px; } .stats-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .stats-rank { grid-template-columns:minmax(75px,1fr) minmax(45px,1.3fr) 22px; gap:6px; } }
         #info-panel h3 { margin:0 0 4px; color:#ecf0f1; font-size:15px; }
 
         /* --- QUIZ OVERLAY --- */
@@ -221,6 +239,7 @@
             <option value="all">Wszystkie kategorie</option>
         </select>
         <div class="menu-item" id="quiz-btn"><i class="fas fa-question-circle"></i>Quiz</div>
+        <div class="menu-item" id="stats-btn"><i class="fas fa-chart-pie"></i>Statystyki</div>
     </div>
 
     <!-- OPCJE WYGLĄDU -->
@@ -245,6 +264,10 @@
         </div>
     </div>
 
+    <section id="stats-panel" aria-live="polite">
+        <div class="loader"><i class="fas fa-chart-pie"></i> Statystyki pojawią się po załadowaniu danych.</div>
+    </section>
+
     <!-- MAPA + QUIZ UI -->
     <div id="map-container">
         <div id="map"></div>
@@ -259,6 +282,7 @@
                 <div class="quiz-options" id="quiz-options"></div>
             </div>
         </div>
+        <button id="quiz-next-map" type="button"><i class="fas fa-arrow-right"></i> Następne pytanie</button>
     </div>
 
     <!-- PANEL INFO -->
@@ -1053,36 +1077,38 @@ function clearQuizHighlights(){
 function showQuizPlacesOnMap(places, showDetails = false){
     clearQuizHighlights();
     const bounds=[];
-    places.forEach((place,idx)=>{
-        const points=parseCoordsMulti(place.coords);
-        if(!points.length) return;
-        const center=calcCentroid(points), color=QUIZ_COLORS[idx % QUIZ_COLORS.length];
-        
-        const circle=L.circle([center.lat,center.lng],{
-            radius:700,color,weight:3,fillColor:color,fillOpacity:.35
-        }).addTo(map);
-        
-        const markerIcon = L.divIcon({
-            className: '',
-            html: `<div style="background:${color};width:16px;height:16px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 5px rgba(0,0,0,0.5)"></div>`,
-            iconSize: [16,16],
-            iconAnchor: [8,8]
-        });
-        const m = L.marker([center.lat,center.lng], {icon: markerIcon}).addTo(map);
-        
-        if(showDetails) {
-            let label = `<b>${place.displayName || place.name}</b><br>${place.date}`;
-            m.bindTooltip(label, {
-                permanent: true, direction: 'top', offset: [0, -10], className: 'quiz-tooltip'
-            }).openTooltip();
+    (places||[]).forEach(place=>{
+        const points=parseCoordsMulti(place.coords||'');
+        if(!points.length)return;
+        const center=calcCentroid(points);
+        const marker=L.marker([center.lat,center.lng],{icon:createMarkerIcon(currentShape,currentColor),zIndexOffset:1000}).addTo(map);
+        if(showDetails){
+            const label='<b>'+String(place.displayName||place.name||'Miejsce')+'</b>'+(place.date?'<br>'+place.date:'');
+            marker.bindTooltip(label,{permanent:false,direction:'top',offset:[0,-10],className:'quiz-tooltip'});
         }
-        
-        quizHighlights.push(circle, m);
+        quizHighlights.push(marker);
         bounds.push([center.lat,center.lng]);
     });
-    
-    if(bounds.length>1) map.fitBounds(bounds,{padding:[60,60]});
-    else if(bounds.length===1) map.setView(bounds[0],13);
+    if(bounds.length>1)map.fitBounds(bounds,{padding:[60,60]});
+    else if(bounds.length===1)map.setView(bounds[0],13);
+}
+function quizPlacesInArea(getArea,area){
+    const groups=new Map();
+    allPlaces.forEach(place=>{
+        const points=parseCoordsMulti(place.coords||'').filter(point=>getArea(point)===area);
+        if(!points.length)return;
+        const key=place.name||place.displayName||String(place.recordId);
+        if(!groups.has(key))groups.set(key,{...place,coords:'',albums:[],_points:[],date:place.date||''});
+        const group=groups.get(key);
+        group._points.push(...points);group.albums.push(...(place.albums||[]));
+        if(place.date&&(!group.date||getDateSortValue(place.date)>getDateSortValue(group.date)))group.date=place.date;
+    });
+    return [...groups.values()].map(group=>{
+        const points=[...new Map(group._points.map(point=>[point.lat.toFixed(7)+','+point.lng.toFixed(7),point])).values()];
+        const albums=[...new Map(group.albums.filter(album=>album&&album.url).map(album=>[album.url,album])).values()];
+        const {_points,...place}=group;
+        return {...place,coords:points.map(point=>point.lat+','+point.lng).join(';'),albums};
+    });
 }
 
 function quizCustomOptions(question, options, correctValue, details, placesToShow=[], regionsToShow=[], countriesToShow=[], voivodeshipsToShow=[]){
@@ -1092,9 +1118,10 @@ function quizCustomOptions(question, options, correctValue, details, placesToSho
 async function nextQuizQuestion(){
     await loadQuizGeography();
     quizOptions.innerHTML='';
+    document.getElementById('quiz-next-map').classList.remove('visible');
     const available=[];
     if(quizVoivodeships.length)available.push('voivodeship','voivodeship-return','voivodeship-presence');
-    if(quizRegions.length)available.push('region','region-presence');
+    if(quizRegions.length)available.push('region-presence');
     if(quizCountries.length)available.push('foreign-latest','foreign-between');
     if(!available.length||Math.random()<0.58){nextClassicQuizQuestion();return;}
     clearQuizHighlights();quizOverlay.classList.add('visible');quizTotal++;
@@ -1130,16 +1157,28 @@ async function nextQuizQuestion(){
     }
     if(kind==='voivodeship-presence'||kind==='region-presence'){
         const getArea=kind==='region-presence'?quizRegionAt:quizVoivodeshipAt;
-        const visited=new Set(dated.flatMap(p=>parseCoordsMulti(p.coords).map(getArea).filter(Boolean)));
-        const allAreas=[...new Set((kind==='region-presence'?quizRegions.map(x=>x.region):quizVoivodeships.map(x=>x.properties.nazwaJednostki||x.properties.NAZWA||x.properties.nazwa||'')).filter(Boolean))];
+        const allAreas=[...new Set((kind==='region-presence'?quizRegions.map(x=>x.region):quizVoivodeships.map(x=>x.properties.nazwaJednostki||x.properties.NAZWA||x.properties.nazwa||'')).map(x=>String(x||'').trim()).filter(Boolean))];
         if(!allAreas.length){quizTotal--;return nextClassicQuizQuestion();}
-        const area=allAreas[Math.floor(Math.random()*allAreas.length)];const yes=visited.has(area);
-        const label=kind==='region-presence'?'regionie':'województwie';
-        const areaLabel=kind==='voivodeship-presence'?quizVoivodeshipLocative(area):area;
-        quizQuestion.innerHTML='<strong>Czy kiedykolwiek byliście w '+label+' <span style="color:#3498db">'+areaLabel+'</span>?</strong>';
-        const areaPlaces=dated.filter(p=>parseCoordsMulti(p.coords).some(point=>getArea(point)===area));
-        if(kind==='region-presence')showQuizAnswerRegions([area]);else showQuizAnswerVoivodeships([area]);
-        [{value:'yes',label:'Tak'},{value:'no',label:'Nie'}].forEach(x=>{const b=document.createElement('div');b.className='quiz-option';b.style.textAlign='center';b.textContent=x.label;b.addEventListener('click',()=>finishAnswer((x.value==='yes')===yes,yes?'Tak — ten obszar występuje w zapisach wizyt.':'Nie — nie ma go w zapisach odwiedzonych miejsc.','<div>'+(kind==='region-presence'?'Region: ':'Województwo: ')+'<b>'+area+'</b></div>',yes?areaPlaces:[],kind==='region-presence'?[area]:[],kind==='voivodeship-presence'?[area]:[]));quizOptions.appendChild(b);});
+        const area=allAreas[Math.floor(Math.random()*allAreas.length)];
+        const areaPlaces=quizPlacesInArea(getArea,area);
+        const yes=areaPlaces.length>0;
+        const question=kind==='region-presence'
+            ? 'Czy kiedykolwiek byliście w regionie <span style="color:#3498db">'+area+'</span>?'
+            : 'Czy kiedykolwiek byliście w województwie <span style="color:#3498db">'+quizVoivodeshipLocative(area)+'</span>?';
+        quizQuestion.innerHTML='<strong>'+question+'</strong>';
+        [{value:'yes',label:'Tak'},{value:'no',label:'Nie'}].forEach(option=>{
+            const button=document.createElement('div');
+            button.className='quiz-option';button.style.textAlign='center';button.textContent=option.label;
+            button.addEventListener('click',()=>{
+                const isCorrect=(option.value==='yes')===yes;
+                const feedback=isCorrect
+                    ? '<span style="color:#2ecc71;font-weight:bold">Dobrze!</span> Poprawna odpowiedź: <b>'+(yes?'Tak':'Nie')+'</b>.'
+                    : '<span style="color:#e74c3c;font-weight:bold">Nie tym razem.</span> Poprawna odpowiedź: <b>'+(yes?'Tak':'Nie')+'</b>.';
+                const details='<div>'+(kind==='region-presence'?'Region: ':'Województwo: ')+'<b>'+area+'</b></div><div>'+(yes?'Znaleziono zapisane miejsca w tym obszarze: <b>'+areaPlaces.length+'</b>.':'W danych nie ma zapisanej wizyty w tym obszarze.')+'</div>';
+                finishAnswer(isCorrect,feedback,details,areaPlaces,kind==='region-presence'?[area]:[],[],kind==='voivodeship-presence'?[area]:[]);
+            });
+            quizOptions.appendChild(button);
+        });
         return;
     }
     if(kind==='voivodeship-return'){
@@ -1333,7 +1372,7 @@ function finishAnswer(isCorrect, feedbackText, detailsHTML, placesToShow, region
     showQuizPlacesOnMap(placesToShow, true);
     showQuizAnswerRegions(regionsToShow);
     showQuizAnswerVoivodeships(voivodeshipsToShow);
-
+    document.getElementById('quiz-next-map').classList.add('visible');
     const infoContent = document.getElementById('info-content');
     infoContent.innerHTML = `
         ${feedbackText ? '<div class="quiz-answer-feedback" style="margin-bottom:8px;padding:8px 10px;border-radius:6px;line-height:1.45;background:rgba(255,255,255,.08)">' + feedbackText + '</div>' : ''}
@@ -1341,11 +1380,8 @@ function finishAnswer(isCorrect, feedbackText, detailsHTML, placesToShow, region
         <div class="quiz-result-row">
             ${quizAlbumLinks(placesToShow)}
             <button class="btn btn-secondary" id="btn-end-q">Zakończ Quiz</button>
-            <button class="btn btn-success" id="btn-next-q">Następne pytanie <i class="fas fa-arrow-right"></i></button>
         </div>
     `;
-
-    document.getElementById('btn-next-q').addEventListener('click', nextQuizQuestion);
     document.getElementById('btn-end-q').addEventListener('click', closeQuiz);
 }
 
@@ -1363,6 +1399,7 @@ function setQuizBaseMapVisible(visible){
     });
 }
 function startQuiz(){
+    document.getElementById('quiz-next-map').classList.remove('visible');
     quizActive=true; quizScore=0; quizTotal=0;
     setQuizBaseMapVisible(false);
     document.getElementById('quiz-btn').classList.add('active');
@@ -1371,6 +1408,7 @@ function startQuiz(){
 }
 
 function closeQuiz(){
+    document.getElementById('quiz-next-map').classList.remove('visible');
     quizActive=false; 
     quizOverlay.classList.remove('visible');
     document.getElementById('quiz-btn').classList.remove('active');
@@ -1386,6 +1424,83 @@ function closeQuiz(){
 
 document.getElementById('quiz-btn').addEventListener('click',()=>quizActive?closeQuiz():startQuiz());
 document.getElementById('quiz-close').addEventListener('click',closeQuiz);
+document.getElementById('quiz-next-map').addEventListener('click',nextQuizQuestion);
+
+
+function statsEscape(value){
+    return String(value==null?'':value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+}
+function statsRankHTML(title,entries){
+    if(!entries.length)return '<h3 class="stats-section-title">'+title+'</h3><div class="stats-note">Brak danych.</div>';
+    const max=Math.max(1,...entries.map(entry=>entry.count));
+    return '<h3 class="stats-section-title">'+title+'</h3>'+entries.slice(0,8).map(entry=>{
+        const width=Math.max(3,entry.count/max*100);
+        return '<div class="stats-rank"><span class="stats-rank-name" title="'+statsEscape(entry.name)+'">'+statsEscape(entry.name)+'</span><span class="stats-bar"><span class="stats-bar-fill" style="--bar-width:'+width+'%"></span></span><b>'+entry.count+'</b></div>';
+    }).join('');
+}
+async function renderTravelStats(){
+    const panel=document.getElementById('stats-panel');
+    panel.innerHTML='<div class="loader"><i class="fas fa-spinner fa-spin"></i> Obliczanie statystyk podróży…</div>';
+    await loadQuizGeography();
+    const albumMap=new Map(),countrySet=new Set(),regionCounts=new Map(),voivodeshipCounts=new Map();
+    const visitedRegions=new Set(),visitedVoivodeships=new Set();
+    allPlaces.forEach(place=>{
+        const countries=new Set(),regions=new Set(),voivodeships=new Set();
+        parseCoordsMulti(place.coords||'').forEach(point=>{
+            const country=quizCountryAt(point);if(country)countries.add(country);
+            const region=quizRegionAt(point);if(region)regions.add(region);
+            const voivodeship=quizVoivodeshipAt(point);if(voivodeship)voivodeships.add(voivodeship);
+        });
+        countries.forEach(country=>countrySet.add(country));
+        regions.forEach(region=>{visitedRegions.add(region);regionCounts.set(region,(regionCounts.get(region)||0)+1);});
+        voivodeships.forEach(voivodeship=>{visitedVoivodeships.add(voivodeship);voivodeshipCounts.set(voivodeship,(voivodeshipCounts.get(voivodeship)||0)+1);});
+        (place.albums||[]).forEach(album=>{
+            if(!album||!album.url)return;
+            if(!albumMap.has(album.url))albumMap.set(album.url,{countries:new Set(),label:album.label||place.displayName||place.name});
+            countries.forEach(country=>albumMap.get(album.url).countries.add(country));
+        });
+    });
+    const albumTypes={poland:0,foreign:0,mixed:0,unknown:0};
+    albumMap.forEach(album=>{
+        const hasPoland=album.countries.has('Polska');
+        const hasForeign=[...album.countries].some(country=>country!=='Polska');
+        if(hasPoland&&hasForeign)albumTypes.mixed++;
+        else if(hasForeign)albumTypes.foreign++;
+        else if(hasPoland)albumTypes.poland++;
+        else albumTypes.unknown++;
+    });
+    const classified=albumTypes.poland+albumTypes.foreign+albumTypes.mixed;
+    const percent=value=>classified?Math.round(value/classified*100):0;
+    const ranked=map=>[...map.entries()].map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name,'pl'));
+    const foreignPct=percent(albumTypes.foreign),polandPct=percent(albumTypes.poland),mixedPct=percent(albumTypes.mixed);
+    panel.innerHTML=`
+        <div class="stats-grid">
+            <div class="stats-card"><div class="stats-value">${albumMap.size}</div><div class="stats-label">unikalnych albumów ze zdjęciami</div></div>
+            <div class="stats-card"><div class="stats-value">${countrySet.size}</div><div class="stats-label">odwiedzonych krajów</div></div>
+            <div class="stats-card"><div class="stats-value">${visitedRegions.size}</div><div class="stats-label">odwiedzonych regionów</div></div>
+            <div class="stats-card"><div class="stats-value">${visitedVoivodeships.size}/16</div><div class="stats-label">odwiedzonych województw</div></div>
+        </div>
+        <h3 class="stats-section-title">Albumy z podróży</h3>
+        <div class="stats-grid">
+            <div class="stats-card"><div class="stats-value">${foreignPct}%</div><div class="stats-label">zagranica · ${albumTypes.foreign} albumów</div><div class="stats-bar"><span class="stats-bar-fill" style="--bar-width:${foreignPct}%"></span></div></div>
+            <div class="stats-card"><div class="stats-value">${polandPct}%</div><div class="stats-label">Polska · ${albumTypes.poland} albumów</div><div class="stats-bar"><span class="stats-bar-fill" style="--bar-width:${polandPct}%"></span></div></div>
+            <div class="stats-card"><div class="stats-value">${mixedPct}%</div><div class="stats-label">albumy mieszane · ${albumTypes.mixed}</div><div class="stats-bar"><span class="stats-bar-fill" style="--bar-width:${mixedPct}%"></span></div></div>
+        </div>
+        <div class="stats-note">Procenty liczone są z albumów, których lokalizację da się ustalić na podstawie GPS. Albumy bez rozpoznanego kraju: ${albumTypes.unknown}.</div>
+        <div class="stats-grid">
+            <div class="stats-card">${statsRankHTML('Najczęściej odwiedzane regiony',ranked(regionCounts))}</div>
+            <div class="stats-card">${statsRankHTML('Najczęściej odwiedzane województwa',ranked(voivodeshipCounts))}</div>
+        </div>
+        <div class="stats-note">Częstotliwość oznacza liczbę osobnych wpisów w arkuszu, które zawierają współrzędne danego obszaru. Statystyki obejmują całą bazę, niezależnie od aktualnych filtrów mapy.</div>
+    `;
+}
+document.getElementById('stats-btn').addEventListener('click',async()=>{
+    const panel=document.getElementById('stats-panel');
+    const visible=!panel.classList.contains('visible');
+    panel.classList.toggle('visible',visible);
+    document.getElementById('stats-btn').classList.toggle('active',visible);
+    if(visible)await renderTravelStats();
+});
 
 // ============================================================
 //  INIT
