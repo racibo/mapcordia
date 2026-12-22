@@ -912,7 +912,7 @@ async function quizFetchFeatures(url){const r=await fetch(url);if(!r.ok)throw Er
 async function loadQuizGeography(){if(quizGeoPromise)return quizGeoPromise;quizGeoPromise=(async()=>{await Promise.all([quizFetchFeatures('https://ogcapi.geoportal.gov.pl/res/ims/maps/PRG/apiFeatures/collections/GranicaWojewodztwa/items?f=json&limit=100').then(x=>quizVoivodeships=x).catch(e=>console.warn('PRG:',e)),quizFetchFeatures('https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson').then(x=>quizCountries=x).catch(e=>console.warn('Granice państw:',e)),(async()=>{const r=await fetch('https://docs.google.com/spreadsheets/d/1TmRHJDv6IMlGwg761JV50M8vS4zXTdWBtjDziAleSQI/gviz/tq?tqx=out:csv&sheet=panstwamiasta');if(!r.ok)throw Error('HTTP '+r.status);quizRegions=quizParseCSV(await r.text()).slice(1).map(a=>({points:parseCoordsMulti(String(a[1]||'')),region:String(a[2]||'').trim()})).filter(x=>x.points.length&&x.region);})().catch(e=>console.warn('Regiony:',e))]);})();return quizGeoPromise;}
 // Geometria regionów: ten sam algorytm Voronoi i przycinanie do granicy Polski
 // co w prostodocelu.racibo.pl. Punkty i przypisania regionów pochodzą z karty panstwamiasta.
-let quizRegionBoundaryPromise=null, quizRegionCellsByName=null;
+let quizRegionBoundaryPromise=null, quizRegionCellsByName=null, quizRegionRenderRequestId=0;
 const QUIZ_REGION_BOUNDS={south:48.8,north:55.2,west:13.8,east:24.4};
 function quizRegionColor(name){
     let hash=0;for(let i=0;i<String(name).length;i++)hash=((hash<<5)-hash+String(name).charCodeAt(i))|0;
@@ -986,6 +986,7 @@ function quizRegionOuterSegments(rings){
     return Array.from(edges.values()).filter(edge=>edge.count===1).map(edge=>edge.segment);
 }
 async function showQuizAnswerRegions(names){
+    const requestId=quizRegionRenderRequestId;
     const wanted=[...new Set((names||[]).filter(Boolean))];
     if(!wanted.length)return;
     try{
@@ -993,6 +994,7 @@ async function showQuizAnswerRegions(names){
             const boundary=await loadQuizRegionBoundary();
             quizRegionCellsByName=buildQuizRegionCells(boundary);
         }
+        if(requestId!==quizRegionRenderRequestId)return;
         const bounds=[];
         wanted.forEach(name=>{
             const rings=quizRegionCellsByName.get(name)||[];
@@ -1036,6 +1038,7 @@ function sample(arr,n){
 }
 
 function clearQuizHighlights(){
+    quizRegionRenderRequestId++;
     quizHighlights.forEach(l=>map.removeLayer(l)); quizHighlights=[];
 }
 
