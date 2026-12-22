@@ -97,8 +97,17 @@
         #quiz-next-map.visible { display:block; animation:quizNextPop .28s ease-out; }
         #quiz-next-map:hover { background:#168747; transform:translate(-50%,-50%) scale(1.06); }
         @keyframes quizNextPop { from { opacity:0; transform:translate(-50%,-46%) scale(.88); } to { opacity:1; transform:translate(-50%,-50%) scale(1); } }
-        #stats-panel { display:none; max-height:34vh; overflow:auto; padding:14px 18px; color:#ecf0f1; background:#22313f; border-bottom:1px solid #34495e; }
-        #stats-panel.visible { display:block; animation:statsFadeIn .35s ease-out; }
+        #stats-panel { display:none; position:absolute; z-index:1000; top:108px; left:10px; right:10px; max-height:52vh; overflow:auto; padding:12px 14px; color:#ecf0f1; background:rgba(34,49,63,.96); border:1px solid #52677a; border-radius:12px; box-shadow:0 5px 22px rgba(0,0,0,.32); backdrop-filter:blur(5px); }
+        #stats-panel.visible { display:block; animation:statsFadeIn .25s ease-out; }
+        #stats-panel[data-view="map"] { max-height:155px; }
+        #stats-panel[data-view="numbers"] { max-height:58vh; }
+        .stats-toolbar { display:grid; gap:9px; }
+        .stats-view-switch { display:flex; gap:6px; }
+        .stats-view-btn { border:1px solid #64788b; border-radius:7px; background:#34495e; color:#ecf0f1; padding:7px 12px; cursor:pointer; font-weight:600; }
+        .stats-view-btn.active { background:#49657e; border-color:#9bb0c2; }
+        .stats-map-controls { display:flex; flex-wrap:wrap; align-items:center; gap:7px; font-size:12px; }
+        .stats-map-controls label { white-space:nowrap; }
+        #stats-numbers-view[hidden] { display:none; }
         @keyframes statsFadeIn { from { opacity:0; transform:translateY(-8px); } to { opacity:1; transform:translateY(0); } }
         .stats-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
         .stats-card { background:#2c3e50; border:1px solid #40566b; border-radius:10px; padding:12px 14px; min-width:0; }
@@ -112,14 +121,14 @@
         @keyframes statsBarGrow { from { width:0; } to { width:var(--bar-width); } }
         .stats-note { color:#bdc3c7; font-size:11px; margin-top:8px; line-height:1.45; }
         .stats-map-count { background:transparent; border:0; }
-        .stats-map-count span { display:block; min-width:25px; padding:3px 5px; border:1px solid #fff; border-radius:12px; background:#17212b; color:#fff; font-size:12px; font-weight:800; text-align:center; box-shadow:0 1px 5px rgba(0,0,0,.7); }
+        .stats-map-count span { display:block; min-width:25px; padding:3px 5px; border:1px solid rgba(255,255,255,.85); border-radius:12px; background:rgba(44,62,80,.92); color:#fff; font-size:12px; font-weight:800; text-align:center; box-shadow:0 1px 4px rgba(0,0,0,.35); }
         .stats-year-row { display:grid; grid-template-columns:48px minmax(180px,1fr) 100px; gap:10px; align-items:center; padding:6px 0; border-bottom:1px solid #40566b; font-size:11px; }
         .stats-year-bars { display:grid; gap:4px; }
         .stats-year-line { display:grid; grid-template-columns:75px minmax(30px,1fr) 24px; gap:6px; align-items:center; }
         .stats-year-line i { display:block; height:8px; width:var(--bar-width); min-width:2px; background:#3498db; border-radius:8px; }
         .stats-year-line:nth-child(2) i { background:#e67e22; }
         .stats-year-row small { color:#bdc3c7; text-align:right; }
-        @media (max-width:768px) { #quiz-next-map { top:58%; padding:13px 20px; font-size:15px; } #stats-panel { max-height:42vh; padding:10px; } .stats-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .stats-rank { grid-template-columns:minmax(75px,1fr) minmax(45px,1.3fr) 22px; gap:6px; } }
+        @media (max-width:768px) { #quiz-next-map { top:58%; padding:13px 20px; font-size:15px; } #stats-panel { top:104px; left:6px; right:6px; padding:9px; max-height:55vh; } #stats-panel[data-view="map"] { max-height:180px; } #stats-panel[data-view="numbers"] { max-height:60vh; } .stats-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .stats-rank { grid-template-columns:minmax(75px,1fr) minmax(45px,1.3fr) 22px; gap:6px; } .stats-map-controls .menu-select { max-width:130px; } }
         #info-panel h3 { margin:0 0 4px; color:#ecf0f1; font-size:15px; }
 
         /* --- QUIZ OVERLAY --- */
