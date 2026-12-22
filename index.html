@@ -1244,12 +1244,16 @@ async function nextQuizQuestion(){
     await loadQuizGeography();
     quizOptions.innerHTML='';
     document.getElementById('quiz-next-map').classList.remove('visible');
+    const availableForeignTrips=quizCountries.length?quizForeignTrips():[];
     const quizPools={
         chronology:quizEnabledCategories.chronology?['classic-date']:[],
         regions:quizEnabledCategories.regions&&quizRegions.length?['region-presence']:[],
         macroregions:quizEnabledCategories.macroregions&&quizMacroregions.length?['macroregion-presence']:[],
         voivodeships:quizEnabledCategories.voivodeships&&quizVoivodeships.length?['voivodeship','voivodeship-return','voivodeship-presence']:[],
-        countries:quizEnabledCategories.countries&&quizCountries.length?['foreign-latest','foreign-between']:[]
+        countries:quizEnabledCategories.countries?[
+            ...(availableForeignTrips.length>=2?['foreign-latest']:[]),
+            ...(availableForeignTrips.length>=3?['foreign-between']:[])
+        ]:[]
     };
     const activeCategories=Object.keys(quizPools).filter(category=>quizPools[category].length);
     if(!activeCategories.length){quizQuestion.textContent='Włącz przynajmniej jedną kategorię pytań w ustawieniach.';quizOverlay.classList.add('visible');return;}
