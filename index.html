@@ -676,7 +676,7 @@ function addMarkers(places) {
         // pomocniczych. Wpisy pomocnicze nie otrzymują własnych ikon.
         const uniquePoints = [];
         const seen = new Set();
-        [center, ...helperPoints].forEach(point => {
+        [center, ...centerPoints, ...helperPoints].forEach(point => {
             const key = point.lat.toFixed(7) + ',' + point.lng.toFixed(7);
             if (!seen.has(key)) { seen.add(key); uniquePoints.push(point); }
         });
@@ -694,7 +694,11 @@ function addMarkers(places) {
             areaPolygons.push(poly);
         }
 
-        const groupData = {name: groupName, records};
+        const groupData = {
+            name: groupName,
+            records,
+            description: records.map(record => record.description).filter(Boolean).join('<div style="margin:8px 0;border-top:1px solid #34495e;"></div>')
+        };
         const marker = L.marker(markerLatLng, {
             icon: createMarkerIcon(), title: groupName, opacity: 1
         }).addTo(map);
