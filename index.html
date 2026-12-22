@@ -1313,6 +1313,7 @@ async function nextQuizQuestion(){
         voivodeships:quizEnabledCategories.voivodeships&&quizVoivodeships.length?['voivodeship','voivodeship-return','voivodeship-presence']:[],
         countries:quizEnabledCategories.countries?[
             ...(quizCountries.length?['country-presence']:[]),
+            ...(quizCountries.length?['foreign-country-choice']:[]),
             ...(availableForeignTrips.length>=2?['foreign-latest']:[]),
             ...(availableForeignTrips.length>=3?['foreign-between']:[])
         ]:[]
@@ -1439,6 +1440,25 @@ async function nextQuizQuestion(){
     }
     const trips=quizForeignTrips();
     if(!trips.length){quizTotal--;return nextClassicQuizQuestion();}
+    if(kind==='foreign-country-choice'){
+        const allCountries=[...new Set(quizCountries.map(quizCountryFeatureName).filter(name=>name&&name!=='Polska'))];
+        const countryPlacesByName=new Map();
+        allCountries.forEach(country=>countryPlacesByName.set(country,quizPlacesInArea(quizCountryAt,country)));
+        const visited=allCountries.filter(country=>(countryPlacesByName.get(country)||[]).length);
+        const notVisited=allCountries.filter(country=>!(countryPlacesByName.get(country)||[]).length);
+        if(!visited.length||notVisited.length<2){quizTotal--;return nextClassicQuizQuestion();}
+        const correct=visited[Math.floor(Math.random()*visited.length)];
+        const options=[correct,...sample(notVisited,2)].map(country=>({value:country,label:country}));
+        const places=countryPlacesByName.get(correct)||[];
+        quizCustomOptions(
+            'Który z tych krajów odwiedziliście?',
+            options,correct,
+            '<div>Odwiedzony kraj: <b>'+correct+'</b></div><div>W bazie znaleziono '+places.length+' wpisów z punktami GPS w tym kraju.</div>',
+            places,[],options.map(option=>option.value)
+        );
+        showQuizAnswerCountries(options.map(option=>option.value));
+        return;
+    }
     if(kind==='country-presence'){
         const allCountries=[...new Set(quizCountries.map(quizCountryFeatureName).filter(name=>name&&name!=='Polska'))];
         const countryPlacesByName=new Map();
