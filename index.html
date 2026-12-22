@@ -1297,6 +1297,17 @@ function quizPlacesInArea(getArea,area){
     });
 }
 
+function quizPlacesByCountry(){
+    const groups=new Map();
+    allPlaces.forEach(place=>{
+        const countries=new Set(parseCoordsMulti(place.coords||'').map(quizCountryAt).filter(country=>country&&country!=='Polska'));
+        countries.forEach(country=>{
+            if(!groups.has(country))groups.set(country,[]);
+            groups.get(country).push(place);
+        });
+    });
+    return groups;
+}
 function quizCustomOptions(question, options, correctValue, details, placesToShow=[], regionsToShow=[], countriesToShow=[], voivodeshipsToShow=[]){
     quizQuestion.innerHTML='<strong>'+question+'</strong>';quizOptions.innerHTML='';
     sample(options,options.length).forEach(option=>{const b=document.createElement('div');b.className='quiz-option';b.style.textAlign='center';b.textContent=option.label;b.addEventListener('click',()=>{const ok=option.value===correctValue;const msg=ok?'<span style="color:#2ecc71;font-weight:bold">Dobrze!</span>':'<span style="color:#e74c3c;font-weight:bold">Nie tym razem.</span> Poprawna odpowiedź: '+options.find(x=>x.value===correctValue).label+'.';finishAnswer(ok,msg,details||'',placesToShow||[],regionsToShow||[],voivodeshipsToShow||[],countriesToShow||[]);});quizOptions.appendChild(b);});
@@ -1442,8 +1453,7 @@ async function nextQuizQuestion(){
     if(!trips.length){quizTotal--;return nextClassicQuizQuestion();}
     if(kind==='foreign-country-choice'){
         const allCountries=[...new Set(quizCountries.map(quizCountryFeatureName).filter(name=>name&&name!=='Polska'))];
-        const countryPlacesByName=new Map();
-        allCountries.forEach(country=>countryPlacesByName.set(country,quizPlacesInArea(quizCountryAt,country)));
+        const countryPlacesByName=quizPlacesByCountry();
         const visited=allCountries.filter(country=>(countryPlacesByName.get(country)||[]).length);
         const notVisited=allCountries.filter(country=>!(countryPlacesByName.get(country)||[]).length);
         if(!visited.length||notVisited.length<2){quizTotal--;return nextClassicQuizQuestion();}
