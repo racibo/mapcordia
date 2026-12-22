@@ -49,6 +49,13 @@
         #quiz-btn { background-color:#6c3483; }
         #quiz-btn:hover { background-color:#5b2c6f; }
         #quiz-btn.active { background-color:#5b2c6f; box-shadow:inset 0 -3px 0 #4a235a; }
+        #quiz-settings-btn { background:#34495e; }
+        #quiz-settings-btn:hover,#quiz-settings-btn.active { background:#486581; }
+        #quiz-settings-panel { display:none; padding:12px 16px; color:#ecf0f1; background:#263746; border-bottom:1px solid #40566b; }
+        #quiz-settings-panel.visible { display:block; animation:statsFadeIn .25s ease-out; }
+        .quiz-setting-row { display:flex; align-items:center; gap:12px; max-width:620px; }
+        .quiz-setting-row input { flex:1; min-width:100px; accent-color:#2ecc71; }
+        .quiz-setting-value { min-width:48px; text-align:right; font-weight:800; color:#f0b27a; }
 
         /* --- OPCJE WYGLĄDU --- */
         #options-bar {
@@ -239,6 +246,7 @@
             <option value="all">Wszystkie kategorie</option>
         </select>
         <div class="menu-item" id="quiz-btn"><i class="fas fa-question-circle"></i>Quiz</div>
+        <div class="menu-item" id="quiz-settings-btn"><i class="fas fa-sliders-h"></i>Ustawienia quizu</div>
         <div class="menu-item" id="stats-btn"><i class="fas fa-chart-pie"></i>Statystyki</div>
     </div>
 
@@ -264,6 +272,15 @@
         </div>
     </div>
 
+    <section id="quiz-settings-panel" aria-label="Ustawienia quizu">
+        <div style="font-weight:700;margin-bottom:8px">Udział pytań dotyczących dat i chronologii</div>
+        <div class="quiz-setting-row">
+            <label for="quiz-date-share" style="font-size:13px">Mniej dat ←</label>
+            <input id="quiz-date-share" type="range" min="0" max="100" step="5" value="25">
+            <span class="quiz-setting-value" id="quiz-date-share-value">25%</span>
+        </div>
+        <div style="font-size:11px;color:#bdc3c7;margin-top:6px">Ustawienie określa orientacyjny udział pytań o kolejność, rok i daty wycieczek. Zmiana zapisuje się automatycznie.</div>
+    </section>
     <section id="stats-panel" aria-live="polite">
         <div class="loader"><i class="fas fa-chart-pie"></i> Statystyki pojawią się po załadowaniu danych.</div>
     </section>
@@ -891,7 +908,10 @@ document.querySelectorAll('.color-swatch').forEach(sw=>{
 });
 
 // Geografia quizu: urzędowe granice PRG, granice państw Natural Earth i regiony z karty panstwamiasta.
-let quizGeoPromise=null, quizRegions=[], quizVoivodeships=[], quizCountries=[];
+let quizGeoPromise=null, quizRegions=[], quizVoivodeships=[], quizCountries=[], quizMacroregions=[], quizMacroregionsPromise=null;
+function quizRegionAliases(raw){
+    return [...new Set(String(raw||'').split(/[;,|\\n\\r]+/).flatMap(part=>part.split('/')).map(name=>name.trim()).filter(Boolean))];
+}
 function quizPointInRing(point,ring){let inside=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const a=ring[i],b=ring[j];if(((a[1]>point[1])!==(b[1]>point[1]))&&(point[0]<(b[0]-a[0])*(point[1]-a[1])/(b[1]-a[1])+a[0]))inside=!inside;}return inside;}
 function quizPointInGeometry(point,g){if(!g)return false;const ps=g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[];return ps.some(p=>quizPointInRing(point,p[0])&&!p.slice(1).some(h=>quizPointInRing(point,h)));}
 function quizDistanceToRingMeters(point,ring){const sx=111320*Math.cos(point[1]*Math.PI/180),sy=111320;let min=Infinity;for(let i=0;i<ring.length;i++){const a=ring[i],b=ring[(i+1)%ring.length],ax=(a[0]-point[0])*sx,ay=(a[1]-point[1])*sy,bx=(b[0]-point[0])*sx,by=(b[1]-point[1])*sy,dx=bx-ax,dy=by-ay,d=dx*dx+dy*dy,t=d?Math.max(0,Math.min(1,-(ax*dx+ay*dy)/d)):0;min=Math.min(min,Math.hypot(ax+t*dx,ay+t*dy));}return min;}
@@ -935,7 +955,48 @@ function quizCountryAt(p){const point=[p.lng,p.lat],f=quizCountries.find(x=>quiz
 function quizVoivodeshipAt(p){const f=quizVoivodeships.find(x=>quizPointInGeometry([p.lng,p.lat],x.geometry));return f?(f.properties.nazwaJednostki||f.properties.NAZWA||f.properties.nazwa||''):'';}
 function quizParseCSV(t){const out=[];let row=[],v='',q=false;for(let i=0;i<t.length;i++){const c=t[i];if(q){if(c==='"'&&t[i+1]==='"'){v+='"';i++;}else if(c==='"')q=false;else v+=c;}else if(c==='"'&&!v)q=true;else if(c===','){row.push(v);v='';}else if(c==='\n'||c==='\r'){if(c==='\r'&&t[i+1]==='\n')i++;row.push(v);if(row.some(x=>x.trim()))out.push(row);row=[];v='';}else v+=c;}if(v||row.length){row.push(v);if(row.some(x=>x.trim()))out.push(row);}return out;}
 async function quizFetchFeatures(url){const r=await fetch(url);if(!r.ok)throw Error('HTTP '+r.status);const j=await r.json();return j.features||[];}
-async function loadQuizGeography(){if(quizGeoPromise)return quizGeoPromise;quizGeoPromise=(async()=>{await Promise.all([quizFetchFeatures('https://ogcapi.geoportal.gov.pl/res/ims/maps/PRG/apiFeatures/collections/GranicaWojewodztwa/items?f=json&limit=100').then(x=>quizVoivodeships=x).catch(e=>console.warn('PRG:',e)),quizFetchFeatures('https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_admin_0_countries.geojson').then(x=>quizCountries=x).catch(e=>console.warn('Granice państw:',e)),(async()=>{const r=await fetch('https://docs.google.com/spreadsheets/d/1TmRHJDv6IMlGwg761JV50M8vS4zXTdWBtjDziAleSQI/gviz/tq?tqx=out:csv&sheet=panstwamiasta');if(!r.ok)throw Error('HTTP '+r.status);quizRegions=quizParseCSV(await r.text()).slice(1).map(a=>({points:parseCoordsMulti(String(a[1]||'')),region:String(a[2]||'').trim()})).filter(x=>x.points.length&&x.region);})().catch(e=>console.warn('Regiony:',e))]);})();return quizGeoPromise;}
+async function loadQuizMacroregions(){
+    if(quizMacroregionsPromise)return quizMacroregionsPromise;
+    quizMacroregionsPromise=(async()=>{
+        const service='https://cbdgmapa.pgi.gov.pl/arcgis/rest/services/regiony_geograf/MapServer/0/query';
+        const idsResponse=await fetch(service+'?'+new URLSearchParams({f:'json',where:'1=1',returnIdsOnly:'true'}));
+        if(!idsResponse.ok)throw Error('HTTP '+idsResponse.status);
+        const idsData=await idsResponse.json();
+        if(idsData.error)throw Error(idsData.error.message||'Błąd listy makroregionów');
+        const ids=idsData.objectIds||[],features=[];
+        for(let offset=0;offset<ids.length;offset+=100){
+            const url=service+'?'+new URLSearchParams({f:'geojson',objectIds:ids.slice(offset,offset+100).join(','),outFields:'MAKROREGION',returnGeometry:'true',outSR:'4326'});
+            const response=await fetch(url);
+            if(!response.ok)throw Error('HTTP '+response.status);
+            const data=await response.json();
+            if(data.error)throw Error(data.error.message||'Błąd pobierania geometrii makroregionów');
+            features.push(...(data.features||[]));
+        }
+        quizMacroregions=features.filter(feature=>quizMacroregionName(feature)&&feature.geometry);
+        if(!quizMacroregions.length)throw Error('Źródło PGI nie zwróciło geometrii makroregionów.');
+        return quizMacroregions;
+    })().catch(error=>{quizMacroregions=[];console.warn('Makroregiony przyrodnicze (PGI-PIB):',error);return [];});
+    return quizMacroregionsPromise;
+}
+async function loadQuizGeography(){
+    if(quizGeoPromise)return quizGeoPromise;
+    quizGeoPromise=(async()=>{
+        await Promise.all([
+            quizFetchFeatures('https://ogcapi.geoportal.gov.pl/res/ims/maps/PRG/apiFeatures/collections/GranicaWojewodztwa/items?f=json&limit=100').then(x=>quizVoivodeships=x).catch(e=>console.warn('PRG:',e)),
+            quizFetchFeatures('https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_admin_0_countries.geojson').then(x=>quizCountries=x).catch(e=>console.warn('Granice państw:',e)),
+            (async()=>{
+                const r=await fetch('https://docs.google.com/spreadsheets/d/1TmRHJDv6IMlGwg761JV50M8vS4zXTdWBtjDziAleSQI/gviz/tq?tqx=out:csv&sheet=panstwamiasta');
+                if(!r.ok)throw Error('HTTP '+r.status);
+                quizRegions=quizParseCSV(await r.text()).slice(1).map(row=>{
+                    const raw=String(row[2]||'').trim();
+                    return {points:parseCoordsMulti(String(row[1]||'')),region:raw,aliases:quizRegionAliases(raw)};
+                }).filter(row=>row.points.length&&row.aliases.length);
+            })().catch(e=>console.warn('Regiony:',e)),
+            loadQuizMacroregions()
+        ]);
+    })();
+    return quizGeoPromise;
+}
 // Geometria regionów: ten sam algorytm Voronoi i przycinanie do granicy Polski
 // co w prostodocelu.racibo.pl. Punkty i przypisania regionów pochodzą z karty panstwamiasta.
 let quizRegionBoundaryPromise=null, quizRegionCellsByName=null, quizRegionRenderRequestId=0;
@@ -968,7 +1029,9 @@ function buildQuizRegionCells(boundaryGeometry){
         const key=lat.toFixed(5)+','+lng.toFixed(5);
         if(!unique.has(key))unique.set(key,{lat,lng,x:lng*scaleX,y:lat,regions:[]});
         const entry=unique.get(key);
-        if(!entry.regions.some(name=>name.toLocaleLowerCase('pl')===row.region.toLocaleLowerCase('pl')))entry.regions.push(row.region);
+        (row.aliases||quizRegionAliases(row.region)).forEach(alias=>{
+            if(!entry.regions.some(name=>name.toLocaleLowerCase('pl')===alias.toLocaleLowerCase('pl')))entry.regions.push(alias);
+        });
     }));
     const sites=Array.from(unique.values()),cells=new Map();
     sites.forEach((site,index)=>{
@@ -1038,11 +1101,36 @@ async function showQuizAnswerRegions(names){
         if(bounds.length)map.fitBounds(bounds,{padding:[35,35],maxZoom:7});
     }catch(error){console.warn('Nie udało się narysować regionów w quizie:',error);}
 }
-function quizRegionAt(p){let best='',d0=50000;quizRegions.forEach(r=>r.points.forEach(q=>{const d=Math.hypot((q.lat-p.lat)*111320,(q.lng-p.lng)*111320*Math.cos(p.lat*Math.PI/180));if(d<d0){d0=d;best=r.region;}}));return best;}
+function quizRegionNamesAt(p){
+    let bestRow=null,d0=50000;
+    quizRegions.forEach(row=>(row.points||[]).forEach(q=>{
+        const d=Math.hypot((q.lat-p.lat)*111320,(q.lng-p.lng)*111320*Math.cos(p.lat*Math.PI/180));
+        if(d<d0){d0=d;bestRow=row;}
+    }));
+    return bestRow?(bestRow.aliases||quizRegionAliases(bestRow.region)):[];
+}
+function quizRegionAt(p){return quizRegionNamesAt(p)[0]||'';}
+function quizRegionAliasesForName(name){
+    const aliases=new Set();
+    quizRegions.forEach(row=>{
+        const rowAliases=row.aliases||quizRegionAliases(row.region);
+        if(rowAliases.includes(name))rowAliases.forEach(alias=>aliases.add(alias));
+    });
+    return [...aliases];
+}
+function quizMacroregionName(feature){
+    const properties=feature&&feature.properties||feature&&feature.attributes||{};
+    return String(properties.MAKROREGION||properties.makroregion||'').trim();
+}
+function quizMacroregionAt(point){
+    const feature=quizMacroregions.find(item=>quizPointInGeometry([point.lng,point.lat],item.geometry));
+    return feature?quizMacroregionName(feature):'';
+}
 function quizVoivodeshipName(f){const p=f&&f.properties||{};return p.nazwaJednostki||p.NAZWA||p.nazwa||'';}
 function quizCountryFeatureName(f){const p=f&&f.properties||{},raw=p.ADMIN||p.NAME||'';return QUIZ_COUNTRY_NAMES[raw]||raw;}
 function showQuizGeometries(features,names,getName){const wanted=new Set((names||[]).map(x=>String(x).toLocaleLowerCase('pl-PL')));(features||[]).filter(f=>wanted.has(String(getName(f)||'').toLocaleLowerCase('pl-PL'))).forEach(f=>{const c=quizRegionColor(getName(f)),layer=L.geoJSON(f,{style:{color:c,weight:2,opacity:.95,dashArray:'5,3',fillColor:c,fillOpacity:.10}}).addTo(map);quizHighlights.push(layer);});const layers=quizHighlights.filter(x=>x.getBounds&&x.getBounds().isValid());if(layers.length)map.fitBounds(L.featureGroup(layers).getBounds(),{padding:[35,35],maxZoom:7});}
 function showQuizAnswerVoivodeships(names){showQuizGeometries(quizVoivodeships,names,quizVoivodeshipName);}
+function showQuizAnswerMacroregions(names){showQuizGeometries(quizMacroregions,names,quizMacroregionName);}
 function showQuizAnswerCountries(names){showQuizGeometries(quizCountries,names,quizCountryFeatureName);}
 function quizVoivodeshipLocative(area){const forms={'dolnośląskie':'dolnośląskim','kujawsko-pomorskie':'kujawsko-pomorskim','lubelskie':'lubelskim','lubuskie':'lubuskim','łódzkie':'łódzkim','małopolskie':'małopolskim','mazowieckie':'mazowieckim','opolskie':'opolskim','podkarpackie':'podkarpackim','podlaskie':'podlaskim','pomorskie':'pomorskim','śląskie':'śląskim','świętokrzyskie':'świętokrzyskim','warmińsko-mazurskie':'warmińsko-mazurskim','wielkopolskie':'wielkopolskim','zachodniopomorskie':'zachodniopomorskim'};return forms[String(area||'').toLocaleLowerCase('pl-PL')]||area;}
 function quizAreaForPlace(place,getArea){const found=parseCoordsMulti(place.coords).map(getArea).filter(Boolean);if(!found.length)return '';const counts=new Map();found.forEach(x=>counts.set(x,(counts.get(x)||0)+1));return [...counts.entries()].sort((a,b)=>b[1]-a[1])[0][0];}
@@ -1055,6 +1143,10 @@ function quizForeignTrips(){const visits=[];allPlaces.forEach(place=>{const date
 //  QUIZ 
 // ============================================================
 let quizActive=false, quizScore=0, quizTotal=0, quizHighlights=[];
+let quizDateQuestionShare=(()=>{
+    try{const saved=Number(localStorage.getItem('quizDateQuestionShare'));return Number.isFinite(saved)?Math.max(0,Math.min(100,saved)):25;}
+    catch(_){return 25;}
+})();
 
 const quizOverlay=document.getElementById('quiz-overlay');
 const quizQuestion=document.getElementById('quiz-question');
@@ -1113,22 +1205,28 @@ function quizPlacesInArea(getArea,area){
 
 function quizCustomOptions(question, options, correctValue, details, placesToShow=[], regionsToShow=[], countriesToShow=[], voivodeshipsToShow=[]){
     quizQuestion.innerHTML='<strong>'+question+'</strong>';quizOptions.innerHTML='';
-    sample(options,options.length).forEach(option=>{const b=document.createElement('div');b.className='quiz-option';b.style.textAlign='center';b.textContent=option.label;b.addEventListener('click',()=>{const ok=option.value===correctValue;const msg=ok?'<span style="color:#2ecc71;font-weight:bold">Dobrze!</span>':'<span style="color:#e74c3c;font-weight:bold">Nie tym razem.</span> Poprawna odpowiedź: '+options.find(x=>x.value===correctValue).label+'.';finishAnswer(ok,msg,details||'',placesToShow||[],regionsToShow||[],voivodeshipsToShow||[]);if(countriesToShow.length)showQuizAnswerCountries(countriesToShow);});quizOptions.appendChild(b);});
+    sample(options,options.length).forEach(option=>{const b=document.createElement('div');b.className='quiz-option';b.style.textAlign='center';b.textContent=option.label;b.addEventListener('click',()=>{const ok=option.value===correctValue;const msg=ok?'<span style="color:#2ecc71;font-weight:bold">Dobrze!</span>':'<span style="color:#e74c3c;font-weight:bold">Nie tym razem.</span> Poprawna odpowiedź: '+options.find(x=>x.value===correctValue).label+'.';finishAnswer(ok,msg,details||'',placesToShow||[],regionsToShow||[],voivodeshipsToShow||[],countriesToShow||[]);});quizOptions.appendChild(b);});
 }
 async function nextQuizQuestion(){
     await loadQuizGeography();
     quizOptions.innerHTML='';
     document.getElementById('quiz-next-map').classList.remove('visible');
-    const available=[];
-    if(quizVoivodeships.length)available.push('voivodeship','voivodeship-return','voivodeship-presence');
-    if(quizRegions.length)available.push('region-presence');
-    if(quizCountries.length)available.push('foreign-latest','foreign-between');
-    if(!available.length||Math.random()<0.58){nextClassicQuizQuestion();return;}
+    const dateTypes=['classic-date'];
+    if(quizCountries.length)dateTypes.push('foreign-latest','foreign-between');
+    const geographyTypes=[];
+    if(quizVoivodeships.length)geographyTypes.push('voivodeship-presence');
+    if(quizRegions.length)geographyTypes.push('region-presence');
+    if(quizMacroregions.length)geographyTypes.push('macroregion-presence');
+    if(!dateTypes.length&&!geographyTypes.length){nextClassicQuizQuestion();return;}
+    const pool=dateTypes.length&&geographyTypes.length
+        ? (Math.random()<quizDateQuestionShare/100?dateTypes:geographyTypes)
+        : (dateTypes.length?dateTypes:geographyTypes);
+    const kind=pool[Math.floor(Math.random()*pool.length)];
+    if(kind==='classic-date'){nextClassicQuizQuestion();return;}
     clearQuizHighlights();quizOverlay.classList.add('visible');quizTotal++;
     quizScoreEl.textContent='Pytanie '+quizTotal+' · Twój wynik: '+quizScore+'/'+(quizTotal-1);
     document.getElementById('info-content').innerHTML='<div style="text-align:center;padding:10px;color:#ecf0f1;font-weight:bold">Odpowiedz na pytanie na środku ekranu...</div>';
     const dated=allPlaces.filter(p=>p.name&&p.date&&getDateSortValue(p.date));
-    const kind=available[Math.floor(Math.random()*available.length)];
     if(kind==='voivodeship'||kind==='region'){
         const getArea=kind==='region'?quizRegionAt:quizVoivodeshipAt;
         const located=dated.map(place=>({place,area:quizAreaForPlace(place,getArea)})).filter(x=>x.area);
@@ -1157,13 +1255,21 @@ async function nextQuizQuestion(){
     }
     if(kind==='voivodeship-presence'||kind==='region-presence'){
         const getArea=kind==='region-presence'?quizRegionAt:quizVoivodeshipAt;
-        const allAreas=[...new Set((kind==='region-presence'?quizRegions.map(x=>x.region):quizVoivodeships.map(x=>x.properties.nazwaJednostki||x.properties.NAZWA||x.properties.nazwa||'')).map(x=>String(x||'').trim()).filter(Boolean))];
+        const allAreas=[...new Set((kind==='region-presence'
+            ? quizRegions.flatMap(row=>row.aliases||quizRegionAliases(row.region))
+            : quizVoivodeships.map(feature=>quizVoivodeshipName(feature))
+        ).map(value=>String(value||'').trim()).filter(Boolean))];
         if(!allAreas.length){quizTotal--;return nextClassicQuizQuestion();}
         const area=allAreas[Math.floor(Math.random()*allAreas.length)];
-        const areaPlaces=quizPlacesInArea(getArea,area);
+        const areaPlaces=kind==='region-presence'
+            ? quizPlacesInArea(point=>quizRegionNamesAt(point).includes(area)?area:'',area)
+            : quizPlacesInArea(quizVoivodeshipAt,area);
         const yes=areaPlaces.length>0;
+        const aliases=kind==='region-presence'?quizRegionAliasesForName(area):[];
         const question=kind==='region-presence'
-            ? 'Czy kiedykolwiek byliście w regionie <span style="color:#3498db">'+area+'</span>?'
+            ? (aliases.length>1
+                ? 'Czy byliście kiedyś w miejscu, którego region bywa nazywany: <span style="color:#3498db">'+aliases.join(' / ')+'</span>?'
+                : 'Czy kiedykolwiek byliście w regionie <span style="color:#3498db">'+area+'</span>?')
             : 'Czy kiedykolwiek byliście w województwie <span style="color:#3498db">'+quizVoivodeshipLocative(area)+'</span>?';
         quizQuestion.innerHTML='<strong>'+question+'</strong>';
         [{value:'yes',label:'Tak'},{value:'no',label:'Nie'}].forEach(option=>{
@@ -1174,8 +1280,30 @@ async function nextQuizQuestion(){
                 const feedback=isCorrect
                     ? '<span style="color:#2ecc71;font-weight:bold">Dobrze!</span> Poprawna odpowiedź: <b>'+(yes?'Tak':'Nie')+'</b>.'
                     : '<span style="color:#e74c3c;font-weight:bold">Nie tym razem.</span> Poprawna odpowiedź: <b>'+(yes?'Tak':'Nie')+'</b>.';
-                const details='<div>'+(kind==='region-presence'?'Region: ':'Województwo: ')+'<b>'+area+'</b></div><div>'+(yes?'Znaleziono zapisane miejsca w tym obszarze: <b>'+areaPlaces.length+'</b>.':'W danych nie ma zapisanej wizyty w tym obszarze.')+'</div>';
+                const details='<div>'+(kind==='region-presence'?'Określenie regionu: ':'Województwo: ')+'<b>'+(aliases.length>1?aliases.join(' / '):area)+'</b></div><div>'+(yes?'Znaleziono zapisane miejsca w tym obszarze: <b>'+areaPlaces.length+'</b>.':'W danych nie ma zapisanej wizyty w tym obszarze.')+'</div>'+(aliases.length>1?'<div style="margin-top:6px;color:#bdc3c7;font-size:12px">W arkuszu te nazwy są przypisane do tych samych współrzędnych — to alternatywne określenia jednego miejsca, a nie osobne obszary.</div>':'');
                 finishAnswer(isCorrect,feedback,details,areaPlaces,kind==='region-presence'?[area]:[],kind==='voivodeship-presence'?[area]:[]);
+            });
+            quizOptions.appendChild(button);
+        });
+        return;
+    }
+    if(kind==='macroregion-presence'){
+        const allAreas=[...new Set(quizMacroregions.map(quizMacroregionName).filter(Boolean))];
+        if(!allAreas.length){quizTotal--;return nextClassicQuizQuestion();}
+        const area=allAreas[Math.floor(Math.random()*allAreas.length)];
+        const areaPlaces=quizPlacesInArea(quizMacroregionAt,area);
+        const yes=areaPlaces.length>0;
+        quizQuestion.innerHTML='<strong>Czy kiedykolwiek byliście w makroregionie przyrodniczym <span style="color:#3498db">'+area+'</span>?</strong>';
+        [{value:'yes',label:'Tak'},{value:'no',label:'Nie'}].forEach(option=>{
+            const button=document.createElement('div');
+            button.className='quiz-option';button.style.textAlign='center';button.textContent=option.label;
+            button.addEventListener('click',()=>{
+                const isCorrect=(option.value==='yes')===yes;
+                const feedback=isCorrect
+                    ? '<span style="color:#2ecc71;font-weight:bold">Dobrze!</span> Poprawna odpowiedź: <b>'+(yes?'Tak':'Nie')+'</b>.'
+                    : '<span style="color:#e74c3c;font-weight:bold">Nie tym razem.</span> Poprawna odpowiedź: <b>'+(yes?'Tak':'Nie')+'</b>.';
+                const details='<div>Makroregion przyrodniczy: <b>'+area+'</b></div><div>'+(yes?'Znaleziono zapisane miejsca w tym makroregionie: <b>'+areaPlaces.length+'</b>.':'W danych nie ma zapisanej wizyty w tym makroregionie.')+'</div>';
+                finishAnswer(isCorrect,feedback,details,areaPlaces,[],[],[],[area]);
             });
             quizOptions.appendChild(button);
         });
@@ -1366,12 +1494,15 @@ function quizAlbumLinks(places){
     if(!albums.length)return '';
     return albums.map(a=>'<a href="'+a.url+'" target="_blank" rel="noopener noreferrer" class="btn btn-album"><i class="fas fa-images"></i> '+String(a.label||'Album').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))+'</a>').join('');
 }
-function finishAnswer(isCorrect, feedbackText, detailsHTML, placesToShow, regionsToShow=[], voivodeshipsToShow=[]) {
+function finishAnswer(isCorrect, feedbackText, detailsHTML, placesToShow, regionsToShow=[], voivodeshipsToShow=[], countriesToShow=[], macroregionsToShow=[]) {
     if(isCorrect) quizScore++;
     quizOverlay.classList.remove('visible');
     showQuizPlacesOnMap(placesToShow, true);
     showQuizAnswerRegions(regionsToShow);
     showQuizAnswerVoivodeships(voivodeshipsToShow);
+    if(countriesToShow.length)showQuizAnswerCountries(countriesToShow);
+    if(macroregionsToShow.length)showQuizAnswerMacroregions(macroregionsToShow);
+    if(!feedbackText)feedbackText='<b>Rozwiązanie:</b> '+(isCorrect?'odpowiedź prawidłowa.':'odpowiedź nieprawidłowa.');
     document.getElementById('quiz-next-map').classList.add('visible');
     const infoContent = document.getElementById('info-content');
     infoContent.innerHTML = `
@@ -1448,7 +1579,7 @@ async function renderTravelStats(){
         const countries=new Set(),regions=new Set(),voivodeships=new Set();
         parseCoordsMulti(place.coords||'').forEach(point=>{
             const country=quizCountryAt(point);if(country)countries.add(country);
-            const region=quizRegionAt(point);if(region)regions.add(region);
+            quizRegionNamesAt(point).forEach(region=>regions.add(region));
             const voivodeship=quizVoivodeshipAt(point);if(voivodeship)voivodeships.add(voivodeship);
         });
         countries.forEach(country=>countrySet.add(country));
@@ -1500,6 +1631,21 @@ document.getElementById('stats-btn').addEventListener('click',async()=>{
     panel.classList.toggle('visible',visible);
     document.getElementById('stats-btn').classList.toggle('active',visible);
     if(visible)await renderTravelStats();
+});
+const quizSettingsPanel=document.getElementById('quiz-settings-panel');
+const quizDateShareInput=document.getElementById('quiz-date-share');
+const quizDateShareValue=document.getElementById('quiz-date-share-value');
+quizDateShareInput.value=String(quizDateQuestionShare);
+quizDateShareValue.textContent=quizDateQuestionShare+'%';
+document.getElementById('quiz-settings-btn').addEventListener('click',()=>{
+    const visible=!quizSettingsPanel.classList.contains('visible');
+    quizSettingsPanel.classList.toggle('visible',visible);
+    document.getElementById('quiz-settings-btn').classList.toggle('active',visible);
+});
+quizDateShareInput.addEventListener('input',()=>{
+    quizDateQuestionShare=Math.max(0,Math.min(100,Number(quizDateShareInput.value)||0));
+    quizDateShareValue.textContent=quizDateQuestionShare+'%';
+    try{localStorage.setItem('quizDateQuestionShare',String(quizDateQuestionShare));}catch(_){}
 });
 
 // ============================================================
