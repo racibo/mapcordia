@@ -912,7 +912,61 @@ function showQuizPlacesOnMap(places, showDetails = false){
     else if(bounds.length===1) map.setView(bounds[0],13);
 }
 
-function nextQuizQuestion(){
+function quizCustomOptions(question, options, correctValue, details){
+    quizQuestion.innerHTML='<strong>'+question+'</strong>';quizOptions.innerHTML='';
+    sample(options,options.length).forEach(option=>{const b=document.createElement('div');b.className='quiz-option';b.style.textAlign='center';b.textContent=option.label;b.addEventListener('click',()=>{const ok=option.value===correctValue;const msg=ok?'<span style="color:#2ecc71;font-weight:bold">Dobrze!</span>':'<span style="color:#e74c3c;font-weight:bold">Nie tym razem.</span> Poprawna odpowiedź: '+options.find(x=>x.value===correctValue).label+'.';finishAnswer(ok,msg,details||'',[]);});quizOptions.appendChild(b);});
+}
+async function nextQuizQuestion(){
+    await loadQuizGeography();
+    const available=[];
+    if(quizVoivodeships.length)available.push('voivodeship','voivodeship-return');
+    if(quizRegions.length)available.push('region');
+    if(quizCountries.length)available.push('foreign-latest','foreign-between');
+    if(!available.length||Math.random()<0.58){nextClassicQuizQuestion();return;}
+    clearQuizHighlights();quizOverlay.classList.add('visible');quizTotal++;
+    quizScoreEl.textContent='Pytanie '+quizTotal+' · Twój wynik: '+quizScore+'/'+(quizTotal-1);
+    document.getElementById('info-content').innerHTML='<div style="text-align:center;padding:10px;color:#ecf0f1;font-weight:bold">Odpowiedz na pytanie na środku ekranu...</div>';
+    const dated=allPlaces.filter(p=>p.name&&p.date&&getDateSortValue(p.date));
+    const kind=available[Math.floor(Math.random()*available.length)];
+    if(kind==='voivodeship'||kind==='region'){
+        const getArea=kind==='region'?quizRegionAt:quizVoivodeshipAt;
+        const located=dated.map(place=>({place,area:parseCoordsMulti(place.coords).map(getArea).find(Boolean)||''})).filter(x=>x.area);
+        const areas=[...new Set(located.map(x=>x.area))];
+        if(areas.length<2){quizTotal--;return nextQuizQuestion();}
+        const answer=areas[Math.floor(Math.random()*areas.length)];
+        const opts=[answer,...sample(areas.filter(x=>x!==answer),Math.min(2,areas.length-1))].map(x=>({value:x,label:x}));
+        quizCustomOptions(kind==='region'?'W którym regionie Polski byliście?':'W którym województwie Polski byliście?',opts,answer,'<div>Poprawna odpowiedź: <b>'+answer+'</b></div>');
+        return;
+    }
+    if(kind==='voivodeship-return'){
+        const located=dated.map(place=>({place,area:parseCoordsMulti(place.coords).map(quizVoivodeshipAt).find(Boolean)||''})).filter(x=>x.area);
+        const candidates=located.filter(x=>located.some(y=>y.area===x.area&&getDateSortValue(y.place.date)>getDateSortValue(x.place.date)));
+        const target=(candidates.length?candidates:located)[Math.floor(Math.random()*(candidates.length?candidates:located).length)];
+        const later=located.filter(x=>x.area===target.area&&getDateSortValue(x.place.date)>getDateSortValue(target.place.date));
+        const yes=later.length>0;quizQuestion.innerHTML='<strong>Po wizycie w <span style="color:#3498db">'+target.place.name+'</span> ('+target.area+') byliście jeszcze kiedyś w tym województwie?</strong>';
+        [{value:'yes',label:'Tak'},{value:'no',label:'Nie'}].forEach(a=>{const b=document.createElement('div');b.className='quiz-option';b.style.textAlign='center';b.textContent=a.label;b.addEventListener('click',()=>finishAnswer((a.value==='yes')===yes,yes?'Tak — późniejsza wizyta: '+later[0].place.date:'Nie ma późniejszej wizyty w tym województwie.','<div>'+target.area+' · '+target.place.date+'</div>',[target.place,...later.slice(0,2).map(x=>x.place)]));quizOptions.appendChild(b);});
+        showQuizPlacesOnMap([target.place,...later.slice(0,2).map(x=>x.place)],false);return;
+    }
+    const trips=quizForeignTrips();
+    if(!trips.length){quizTotal--;return nextQuizQuestion();}
+    if(kind==='foreign-latest'){
+        const last=trips[trips.length-1];
+        const correct=String(last.startDate);
+        const opts=trips.map(t=>({value:String(t.startDate),label:new Date(t.startDate).toLocaleDateString('pl-PL')+' · '+t.countries.join(', ')}));
+        if(opts.length<2){quizQuestion.innerHTML='<strong>Kiedy ostatnio byliście za granicą?</strong><br>'+opts[0].label;showQuizPlacesOnMap(last.visits.map(v=>v.place),false);return;}
+        quizCustomOptions('Kiedy rozpoczęła się ostatnia wycieczka zagraniczna?',opts,correct,'<div>'+opts.find(x=>x.value===correct).label+'</div>');
+        showQuizPlacesOnMap(last.visits.map(v=>v.place),false);return;
+    }
+    const between=[];for(let i=0;i<trips.length-2;i++){const middle=trips[i+1];const before=trips[i],after=trips[i+2];middle.countries.forEach(c=>between.push({middle,before,after,country:c}));}
+    if(!between.length){quizTotal--;return nextQuizQuestion();}
+    const item=between[Math.floor(Math.random()*between.length)];
+    const countries=[...new Set(trips.flatMap(t=>t.countries))];
+    const opts=[item.country,...sample(countries.filter(c=>c!==item.country),Math.min(2,countries.length-1))].map(x=>({value:x,label:x}));
+    quizCustomOptions('Jaki kraj odwiedziliście pomiędzy wycieczkami do '+item.before.countries.join('/')+' i '+item.after.countries.join('/')+'?',opts,item.country,'<div>'+new Date(item.middle.startDate).toLocaleDateString('pl-PL')+' · <b>'+item.country+'</b></div>');
+    showQuizPlacesOnMap(item.middle.visits.map(v=>v.place),false);
+}
+
+function nextClassicQuizQuestion(){
     clearQuizHighlights();
     quizOverlay.classList.add('visible');
     
