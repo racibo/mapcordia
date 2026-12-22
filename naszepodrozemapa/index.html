@@ -843,6 +843,18 @@ document.querySelectorAll('.color-swatch').forEach(sw=>{
     });
 });
 
+// Geografia quizu: urzędowe granice PRG, granice państw Natural Earth i regiony z karty panstwamiasta.
+let quizGeoPromise=null, quizRegions=[], quizVoivodeships=[], quizCountries=[];
+function quizPointInRing(point,ring){let inside=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const a=ring[i],b=ring[j];if(((a[1]>point[1])!==(b[1]>point[1]))&&(point[0]<(b[0]-a[0])*(point[1]-a[1])/(b[1]-a[1])+a[0]))inside=!inside;}return inside;}
+function quizPointInGeometry(point,g){if(!g)return false;const ps=g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[];return ps.some(p=>quizPointInRing(point,p[0])&&!p.slice(1).some(h=>quizPointInRing(point,h)));}
+function quizCountryAt(p){const f=quizCountries.find(x=>quizPointInGeometry([p.lng,p.lat],x.geometry));return f?(f.properties.ADMIN||f.properties.NAME||''):'';}
+function quizVoivodeshipAt(p){const f=quizVoivodeships.find(x=>quizPointInGeometry([p.lng,p.lat],x.geometry));return f?(f.properties.nazwaJednostki||f.properties.NAZWA||f.properties.nazwa||''):'';}
+function quizParseCSV(t){const out=[];let row=[],v='',q=false;for(let i=0;i<t.length;i++){const c=t[i];if(q){if(c==='"'&&t[i+1]==='"'){v+='"';i++;}else if(c==='"')q=false;else v+=c;}else if(c==='"'&&!v)q=true;else if(c===','){row.push(v);v='';}else if(c==='\n'||c==='\r'){if(c==='\r'&&t[i+1]==='\n')i++;row.push(v);if(row.some(x=>x.trim()))out.push(row);row=[];v='';}else v+=c;}if(v||row.length){row.push(v);if(row.some(x=>x.trim()))out.push(row);}return out;}
+async function quizFetchFeatures(url){const r=await fetch(url);if(!r.ok)throw Error('HTTP '+r.status);const j=await r.json();return j.features||[];}
+async function loadQuizGeography(){if(quizGeoPromise)return quizGeoPromise;quizGeoPromise=(async()=>{await Promise.all([quizFetchFeatures('https://ogcapi.geoportal.gov.pl/res/ims/maps/PRG/apiFeatures/collections/GranicaWojewodztwa/items?f=json&limit=100').then(x=>quizVoivodeships=x).catch(e=>console.warn('PRG:',e)),quizFetchFeatures('https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson').then(x=>quizCountries=x).catch(e=>console.warn('Granice państw:',e)),(async()=>{const r=await fetch('https://docs.google.com/spreadsheets/d/1TmRHJDv6IMlGwg761JV50M8vS4zXTdWBtjDziAleSQI/gviz/tq?tqx=out:csv&sheet=panstwamiasta');if(!r.ok)throw Error('HTTP '+r.status);quizRegions=quizParseCSV(await r.text()).slice(1).map(a=>({points:parseCoordsMulti(String(a[1]||'')),region:String(a[2]||'').trim()})).filter(x=>x.points.length&&x.region);})().catch(e=>console.warn('Regiony:',e))]);})();return quizGeoPromise;}
+function quizRegionAt(p){let best='',d0=15000;quizRegions.forEach(r=>r.points.forEach(q=>{const d=Math.hypot((q.lat-p.lat)*111320,(q.lng-p.lng)*111320*Math.cos(p.lat*Math.PI/180));if(d<d0){d0=d;best=r.region;}}));return best;}
+function quizForeignTrips(){const visits=[];allPlaces.forEach(place=>{const date=getDateSortValue(place.date);if(!date)return;parseCoordsMulti(place.coords).forEach(point=>{const country=quizCountryAt(point);if(country&&!/^(poland|polska)$/i.test(country))visits.push({date,country,place});});});visits.sort((a,b)=>a.date-b.date);const trips=[];visits.forEach(v=>{let t=trips[trips.length-1];if(!t||v.date-t.lastDate>4*86400000){t={startDate:v.date,lastDate:v.date,visits:[],countries:[]};trips.push(t);}t.lastDate=v.date;t.visits.push(v);if(!t.countries.includes(v.country))t.countries.push(v.country);});return trips;}
+
 // ============================================================
 //  QUIZ 
 // ============================================================
@@ -900,7 +912,61 @@ function showQuizPlacesOnMap(places, showDetails = false){
     else if(bounds.length===1) map.setView(bounds[0],13);
 }
 
-function nextQuizQuestion(){
+function quizCustomOptions(question, options, correctValue, details){
+    quizQuestion.innerHTML='<strong>'+question+'</strong>';quizOptions.innerHTML='';
+    sample(options,options.length).forEach(option=>{const b=document.createElement('div');b.className='quiz-option';b.style.textAlign='center';b.textContent=option.label;b.addEventListener('click',()=>{const ok=option.value===correctValue;const msg=ok?'<span style="color:#2ecc71;font-weight:bold">Dobrze!</span>':'<span style="color:#e74c3c;font-weight:bold">Nie tym razem.</span> Poprawna odpowiedź: '+options.find(x=>x.value===correctValue).label+'.';finishAnswer(ok,msg,details||'',[]);});quizOptions.appendChild(b);});
+}
+async function nextQuizQuestion(){
+    await loadQuizGeography();
+    const available=[];
+    if(quizVoivodeships.length)available.push('voivodeship','voivodeship-return');
+    if(quizRegions.length)available.push('region');
+    if(quizCountries.length)available.push('foreign-latest','foreign-between');
+    if(!available.length||Math.random()<0.58){nextClassicQuizQuestion();return;}
+    clearQuizHighlights();quizOverlay.classList.add('visible');quizTotal++;
+    quizScoreEl.textContent='Pytanie '+quizTotal+' · Twój wynik: '+quizScore+'/'+(quizTotal-1);
+    document.getElementById('info-content').innerHTML='<div style="text-align:center;padding:10px;color:#ecf0f1;font-weight:bold">Odpowiedz na pytanie na środku ekranu...</div>';
+    const dated=allPlaces.filter(p=>p.name&&p.date&&getDateSortValue(p.date));
+    const kind=available[Math.floor(Math.random()*available.length)];
+    if(kind==='voivodeship'||kind==='region'){
+        const getArea=kind==='region'?quizRegionAt:quizVoivodeshipAt;
+        const located=dated.map(place=>({place,area:parseCoordsMulti(place.coords).map(getArea).find(Boolean)||''})).filter(x=>x.area);
+        const areas=[...new Set(located.map(x=>x.area))];
+        if(areas.length<2){quizTotal--;return nextQuizQuestion();}
+        const answer=areas[Math.floor(Math.random()*areas.length)];
+        const opts=[answer,...sample(areas.filter(x=>x!==answer),Math.min(2,areas.length-1))].map(x=>({value:x,label:x}));
+        quizCustomOptions(kind==='region'?'W którym regionie Polski byliście?':'W którym województwie Polski byliście?',opts,answer,'<div>Poprawna odpowiedź: <b>'+answer+'</b></div>');
+        return;
+    }
+    if(kind==='voivodeship-return'){
+        const located=dated.map(place=>({place,area:parseCoordsMulti(place.coords).map(quizVoivodeshipAt).find(Boolean)||''})).filter(x=>x.area);
+        const candidates=located.filter(x=>located.some(y=>y.area===x.area&&getDateSortValue(y.place.date)>getDateSortValue(x.place.date)));
+        const target=(candidates.length?candidates:located)[Math.floor(Math.random()*(candidates.length?candidates:located).length)];
+        const later=located.filter(x=>x.area===target.area&&getDateSortValue(x.place.date)>getDateSortValue(target.place.date));
+        const yes=later.length>0;quizQuestion.innerHTML='<strong>Po wizycie w <span style="color:#3498db">'+target.place.name+'</span> ('+target.area+') byliście jeszcze kiedyś w tym województwie?</strong>';
+        [{value:'yes',label:'Tak'},{value:'no',label:'Nie'}].forEach(a=>{const b=document.createElement('div');b.className='quiz-option';b.style.textAlign='center';b.textContent=a.label;b.addEventListener('click',()=>finishAnswer((a.value==='yes')===yes,yes?'Tak — późniejsza wizyta: '+later[0].place.date:'Nie ma późniejszej wizyty w tym województwie.','<div>'+target.area+' · '+target.place.date+'</div>',[target.place,...later.slice(0,2).map(x=>x.place)]));quizOptions.appendChild(b);});
+        showQuizPlacesOnMap([target.place,...later.slice(0,2).map(x=>x.place)],false);return;
+    }
+    const trips=quizForeignTrips();
+    if(!trips.length){quizTotal--;return nextQuizQuestion();}
+    if(kind==='foreign-latest'){
+        const last=trips[trips.length-1];
+        const correct=String(last.startDate);
+        const opts=trips.map(t=>({value:String(t.startDate),label:new Date(t.startDate).toLocaleDateString('pl-PL')+' · '+t.countries.join(', ')}));
+        if(opts.length<2){quizQuestion.innerHTML='<strong>Kiedy ostatnio byliście za granicą?</strong><br>'+opts[0].label;showQuizPlacesOnMap(last.visits.map(v=>v.place),false);return;}
+        quizCustomOptions('Kiedy rozpoczęła się ostatnia wycieczka zagraniczna?',opts,correct,'<div>'+opts.find(x=>x.value===correct).label+'</div>');
+        showQuizPlacesOnMap(last.visits.map(v=>v.place),false);return;
+    }
+    const between=[];for(let i=0;i<trips.length-2;i++){const middle=trips[i+1];const before=trips[i],after=trips[i+2];middle.countries.forEach(c=>between.push({middle,before,after,country:c}));}
+    if(!between.length){quizTotal--;return nextQuizQuestion();}
+    const item=between[Math.floor(Math.random()*between.length)];
+    const countries=[...new Set(trips.flatMap(t=>t.countries))];
+    const opts=[item.country,...sample(countries.filter(c=>c!==item.country),Math.min(2,countries.length-1))].map(x=>({value:x,label:x}));
+    quizCustomOptions('Jaki kraj odwiedziliście pomiędzy wycieczkami do '+item.before.countries.join('/')+' i '+item.after.countries.join('/')+'?',opts,item.country,'<div>'+new Date(item.middle.startDate).toLocaleDateString('pl-PL')+' · <b>'+item.country+'</b></div>');
+    showQuizPlacesOnMap(item.middle.visits.map(v=>v.place),false);
+}
+
+function nextClassicQuizQuestion(){
     clearQuizHighlights();
     quizOverlay.classList.add('visible');
     
