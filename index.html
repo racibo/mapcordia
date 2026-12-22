@@ -369,14 +369,19 @@ async function fetchGoogleSheetsData() {
 
         const rows = parseCSV(csv);
 
-        const h = rows[0].map(c => c ? c.toLowerCase().trim() : '');
+        const normalizeHeader = value => String(value || '').normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        const h = rows[0].map(normalizeHeader);
+        const findColumn = (exact, prefixes = []) => h.findIndex(value =>
+            exact.includes(value) || prefixes.some(prefix => value.startsWith(prefix))
+        );
         const idx = {
-            name:  h.indexOf("nazwa"),
-            coords:h.indexOf("wspolrzedne"),
-            photo: h.indexOf("adreszdjec"),
-            desc:  h.indexOf("opis"),
-            date:  h.indexOf("data"),
-            event: h.indexOf("wydarzenie")
+            name: findColumn(['nazwa', 'nazwamiejsca'], ['nazwa']),
+            coords: findColumn(['wspolrzedne', 'koordynaty', 'gps'], ['wspolrzed']),
+            photo: findColumn(['adreszdjec', 'zdjecia', 'album'], ['adreszdjec']),
+            desc: findColumn(['opis'], ['opis']),
+            date: findColumn(['data', 'rok', 'datavisity', 'datapodrozy', 'rokpodrozy'], ['data', 'rok']),
+            event: findColumn(['wydarzenie', 'wydarzenia', 'kategoria', 'kategorie', 'tagi', 'typ'], ['wydarzen', 'kategori', 'tagi'])
         };
         if (idx.name===-1||idx.coords===-1) { console.error("Brak wymaganych kolumn",h); return []; }
 
@@ -414,7 +419,9 @@ async function fetchGoogleSheetsData() {
                     albums: initialAlbums,
                     descriptions: initialDesc ? [initialDesc] : [],
                     date: date,
-                    event: event
+                    event: event,
+                    dates: date ? [date] : [],
+                    events: event ? event.split(',').map(t => t.trim()).filter(Boolean) : []
                 });
             } else {
                 let existing = groupedPlaces.get(groupName);
@@ -428,16 +435,14 @@ async function fetchGoogleSheetsData() {
                     existing.descriptions.push(subName ? `<b>${subName}:</b> ${desc}` : desc);
                 }
                 
+                if (date && !existing.dates.includes(date)) existing.dates.push(date);
                 if (!existing.date && date) existing.date = date;
-                
-                // Inteligentne łączenie tagów bez duplikatów przy grupowaniu
-                if (!existing.event) {
-                    existing.event = event;
-                } else if (event) {
-                    const combined = existing.event.split(',').concat(event.split(','))
-                        .map(t => t.trim())
-                        .filter((v, i, a) => v && a.indexOf(v) === i);
-                    existing.event = combined.join(', ');
+
+                if (event) {
+                    event.split(',').map(t => t.trim()).filter(Boolean).forEach(tag => {
+                        if (!existing.events.some(v => v.toLowerCase() === tag.toLowerCase())) existing.events.push(tag);
+                    });
+                    existing.event = existing.events.join(', ');
                 }
             }
         }
@@ -448,7 +453,9 @@ async function fetchGoogleSheetsData() {
             albums: g.albums,
             description: g.descriptions.join('<div style="margin: 8px 0; border-top: 1px solid #34495e;"></div>'),
             date: g.date,
-            event: g.event
+            dates: g.dates,
+            event: g.event,
+            events: g.events
         }));
 
         // Brak daty nie może usuwać miejsca z mapy.
@@ -546,19 +553,33 @@ let allPlaces=[], markers=[], areaPolygons=[], currentHighlight=null, selectedPl
 let currentYearFilter = 'all';
 let currentEventFilter = 'all';
 
+function getDateYear(value) {
+    const raw = String(value || '').trim();
+    if (!raw) return '';
+    const sheetsDate = raw.match(/Date\(\s*((?:19|20)\d{2})\s*,/i);
+    if (sheetsDate) return sheetsDate[1];
+    const year = raw.match(/(?:^|[^0-9])((?:19|20)\d{2})(?:[^0-9]|$)/);
+    if (year) return year[1];
+    const parsed = new Date(raw);
+    return Number.isNaN(parsed.getTime()) ? '' : String(parsed.getFullYear());
+}
+function getPlaceDates(place) {
+    return Array.isArray(place.dates) && place.dates.length ? place.dates : (place.date ? [place.date] : []);
+}
+function getPlaceEvents(place) {
+    const values = Array.isArray(place.events) && place.events.length ? place.events : (place.event ? place.event.split(',') : []);
+    return [...new Set(values.map(v => String(v).trim()).filter(Boolean))];
+}
 function applyFilters() {
     let filtered = allPlaces;
-    
-    // Filtr po roku
     if(currentYearFilter !== 'all') {
-        filtered = filtered.filter(p => p.date && new Date(p.date).getFullYear().toString() === currentYearFilter);
+        filtered = filtered.filter(p => getPlaceDates(p).some(value => getDateYear(value) === currentYearFilter));
     }
     
     // Filtr po tagu (obsługuje sprawdzanie wewnątrz tablicy po przecinku)
     if(currentEventFilter !== 'all') {
         filtered = filtered.filter(p => {
-            if(!p.event) return false;
-            const placeTags = p.event.split(',').map(t => t.trim().toLowerCase());
+            const placeTags = getPlaceEvents(p).map(t => t.toLowerCase());
             return placeTags.includes(currentEventFilter.toLowerCase());
         });
     }
@@ -568,9 +589,7 @@ function applyFilters() {
 
 function setupFilters(places) {
     // Generowanie lat
-    const years = [...new Set(places
-        .filter(p => p.date && !Number.isNaN(new Date(p.date).getTime()))
-        .map(p => new Date(p.date).getFullYear().toString()))].sort((a,b)=>b-a);
+    const years = [...new Set(places.flatMap(p => getPlaceDates(p).map(getDateYear).filter(Boolean)))].sort((a,b)=>b-a);
     const yearContainer = document.getElementById('year-container');
     
     years.forEach(year => {
@@ -600,14 +619,7 @@ function setupFilters(places) {
     const eventSelect = document.getElementById('event-filter');
     const tagsSet = new Set();
     
-    places.forEach(p => {
-        if (p.event) {
-            p.event.split(',').forEach(tag => {
-                const trimmed = tag.trim();
-                if (trimmed) tagsSet.add(trimmed);
-            });
-        }
-    });
+    places.forEach(p => getPlaceEvents(p).forEach(tag => tagsSet.add(tag)));
     
     const events = [...tagsSet].sort((a, b) => a.localeCompare(b));
     
@@ -717,10 +729,9 @@ function updateInfoPanel(placeData){
     
     // Renderowanie wielu klikalnych tagów z kolumny wydarzenie
     let eventBadges = '';
-    if (placeData.event) {
-        eventBadges = placeData.event.split(',')
-            .map(t => t.trim())
-            .filter(t => t)
+    const placeEvents = getPlaceEvents(placeData);
+    if (placeEvents.length) {
+        eventBadges = placeEvents
             .map(t => `<span class="event-badge clickable-tag" data-tag="${t}" style="cursor:pointer;" title="Pokaż tylko: ${t}">${t}</span>`)
             .join(' ');
     }
