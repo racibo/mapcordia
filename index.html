@@ -866,13 +866,33 @@ document.querySelectorAll('.color-swatch').forEach(sw=>{
 let quizGeoPromise=null, quizRegions=[], quizVoivodeships=[], quizCountries=[];
 function quizPointInRing(point,ring){let inside=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const a=ring[i],b=ring[j];if(((a[1]>point[1])!==(b[1]>point[1]))&&(point[0]<(b[0]-a[0])*(point[1]-a[1])/(b[1]-a[1])+a[0]))inside=!inside;}return inside;}
 function quizPointInGeometry(point,g){if(!g)return false;const ps=g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[];return ps.some(p=>quizPointInRing(point,p[0])&&!p.slice(1).some(h=>quizPointInRing(point,h)));}
-function quizCountryAt(p){const f=quizCountries.find(x=>quizPointInGeometry([p.lng,p.lat],x.geometry));return f?(f.properties.ADMIN||f.properties.NAME||''):'';}
+const QUIZ_COUNTRY_NAMES={
+'Poland':'Polska','Lithuania':'Litwa','Russia':'Rosja','Germany':'Niemcy','Hungary':'Węgry','Portugal':'Portugalia',
+'Czechia':'Czechy','Czech Republic':'Czechy','Slovakia':'Słowacja','Ukraine':'Ukraina','Belarus':'Białoruś',
+'Austria':'Austria','France':'Francja','Spain':'Hiszpania','Italy':'Włochy','United Kingdom':'Wielka Brytania',
+'United States of America':'Stany Zjednoczone','United States':'Stany Zjednoczone','Netherlands':'Niderlandy',
+'Belgium':'Belgia','Denmark':'Dania','Sweden':'Szwecja','Norway':'Norwegia','Finland':'Finlandia',
+'Estonia':'Estonia','Latvia':'Łotwa','Romania':'Rumunia','Bulgaria':'Bułgaria','Greece':'Grecja',
+'Croatia':'Chorwacja','Slovenia':'Słowenia','Serbia':'Serbia','Montenegro':'Czarnogóra',
+'Bosnia and Herzegovina':'Bośnia i Hercegowina','North Macedonia':'Macedonia Północna','Albania':'Albania',
+'Switzerland':'Szwajcaria','Luxembourg':'Luksemburg','Ireland':'Irlandia','Iceland':'Islandia',
+'Turkey':'Turcja','Türkiye':'Turcja','Cyprus':'Cypr','Malta':'Malta','Georgia':'Gruzja',
+'Armenia':'Armenia','Azerbaijan':'Azerbejdżan','Moldova':'Mołdawia','Kosovo':'Kosowo',
+'Japan':'Japonia','China':'Chiny','Thailand':'Tajlandia','Vietnam':'Wietnam','India':'Indie',
+'Egypt':'Egipt','Morocco':'Maroko','Tunisia':'Tunezja','Canada':'Kanada','Mexico':'Meksyk',
+'Brazil':'Brazylia','Argentina':'Argentyna','Australia':'Australia','New Zealand':'Nowa Zelandia'
+};
+function quizCountryAt(p){const f=quizCountries.find(x=>quizPointInGeometry([p.lng,p.lat],x.geometry));if(!f)return '';const raw=f.properties.ADMIN||f.properties.NAME||'';return QUIZ_COUNTRY_NAMES[raw]||raw;}
 function quizVoivodeshipAt(p){const f=quizVoivodeships.find(x=>quizPointInGeometry([p.lng,p.lat],x.geometry));return f?(f.properties.nazwaJednostki||f.properties.NAZWA||f.properties.nazwa||''):'';}
 function quizParseCSV(t){const out=[];let row=[],v='',q=false;for(let i=0;i<t.length;i++){const c=t[i];if(q){if(c==='"'&&t[i+1]==='"'){v+='"';i++;}else if(c==='"')q=false;else v+=c;}else if(c==='"'&&!v)q=true;else if(c===','){row.push(v);v='';}else if(c==='\n'||c==='\r'){if(c==='\r'&&t[i+1]==='\n')i++;row.push(v);if(row.some(x=>x.trim()))out.push(row);row=[];v='';}else v+=c;}if(v||row.length){row.push(v);if(row.some(x=>x.trim()))out.push(row);}return out;}
 async function quizFetchFeatures(url){const r=await fetch(url);if(!r.ok)throw Error('HTTP '+r.status);const j=await r.json();return j.features||[];}
 async function loadQuizGeography(){if(quizGeoPromise)return quizGeoPromise;quizGeoPromise=(async()=>{await Promise.all([quizFetchFeatures('https://ogcapi.geoportal.gov.pl/res/ims/maps/PRG/apiFeatures/collections/GranicaWojewodztwa/items?f=json&limit=100').then(x=>quizVoivodeships=x).catch(e=>console.warn('PRG:',e)),quizFetchFeatures('https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson').then(x=>quizCountries=x).catch(e=>console.warn('Granice państw:',e)),(async()=>{const r=await fetch('https://docs.google.com/spreadsheets/d/1TmRHJDv6IMlGwg761JV50M8vS4zXTdWBtjDziAleSQI/gviz/tq?tqx=out:csv&sheet=panstwamiasta');if(!r.ok)throw Error('HTTP '+r.status);quizRegions=quizParseCSV(await r.text()).slice(1).map(a=>({points:parseCoordsMulti(String(a[1]||'')),region:String(a[2]||'').trim()})).filter(x=>x.points.length&&x.region);})().catch(e=>console.warn('Regiony:',e))]);})();return quizGeoPromise;}
-function quizRegionAt(p){let best='',d0=15000;quizRegions.forEach(r=>r.points.forEach(q=>{const d=Math.hypot((q.lat-p.lat)*111320,(q.lng-p.lng)*111320*Math.cos(p.lat*Math.PI/180));if(d<d0){d0=d;best=r.region;}}));return best;}
-function quizForeignTrips(){const visits=[];allPlaces.forEach(place=>{const date=getDateSortValue(place.date);if(!date)return;parseCoordsMulti(place.coords).forEach(point=>{const country=quizCountryAt(point);if(country&&!/^(poland|polska)$/i.test(country))visits.push({date,country,place});});});visits.sort((a,b)=>a.date-b.date);const trips=[];visits.forEach(v=>{let t=trips[trips.length-1];if(!t||v.date-t.lastDate>4*86400000){t={startDate:v.date,lastDate:v.date,visits:[],countries:[]};trips.push(t);}t.lastDate=v.date;t.visits.push(v);if(!t.countries.includes(v.country))t.countries.push(v.country);});return trips;}
+function quizRegionAt(p){let best='',d0=50000;quizRegions.forEach(r=>r.points.forEach(q=>{const d=Math.hypot((q.lat-p.lat)*111320,(q.lng-p.lng)*111320*Math.cos(p.lat*Math.PI/180));if(d<d0){d0=d;best=r.region;}}));return best;}
+function quizVoivodeshipLocative(area){const forms={'dolnośląskie':'dolnośląskim','kujawsko-pomorskie':'kujawsko-pomorskim','lubelskie':'lubelskim','lubuskie':'lubuskim','łódzkie':'łódzkim','małopolskie':'małopolskim','mazowieckie':'mazowieckim','opolskie':'opolskim','podkarpackie':'podkarpackim','podlaskie':'podlaskim','pomorskie':'pomorskim','śląskie':'śląskim','świętokrzyskie':'świętokrzyskim','warmińsko-mazurskie':'warmińsko-mazurskim','wielkopolskie':'wielkopolskim','zachodniopomorskie':'zachodniopomorskim'};return forms[String(area||'').toLocaleLowerCase('pl-PL')]||area;}
+function quizAreaForPlace(place,getArea){const found=parseCoordsMulti(place.coords).map(getArea).filter(Boolean);if(!found.length)return '';const counts=new Map();found.forEach(x=>counts.set(x,(counts.get(x)||0)+1));return [...counts.entries()].sort((a,b)=>b[1]-a[1])[0][0];}
+function quizYearForTrip(trip){return trip&&trip.visits&&trip.visits.length?getDateYear(trip.visits[0].place.date):'';}
+function quizTripCountries(trip){return (trip.countries||[]).map(c=>c).join(', ');}
+function quizForeignTrips(){const visits=[];allPlaces.forEach(place=>{const date=getDateSortValue(place.date);if(!date)return;parseCoordsMulti(place.coords).forEach(point=>{const country=quizCountryAt(point);if(country&&country!=='Polska')visits.push({date,country,place});});});visits.sort((a,b)=>a.date-b.date);const trips=[];visits.forEach(v=>{let t=trips[trips.length-1];if(!t||v.date-t.lastDate>4*86400000){t={startDate:v.date,lastDate:v.date,visits:[],countries:[]};trips.push(t);}t.lastDate=v.date;t.visits.push(v);if(!t.countries.includes(v.country))t.countries.push(v.country);});return trips;}
 
 // ============================================================
 //  QUIZ 
@@ -931,12 +951,13 @@ function showQuizPlacesOnMap(places, showDetails = false){
     else if(bounds.length===1) map.setView(bounds[0],13);
 }
 
-function quizCustomOptions(question, options, correctValue, details){
+function quizCustomOptions(question, options, correctValue, details, placesToShow=[]){
     quizQuestion.innerHTML='<strong>'+question+'</strong>';quizOptions.innerHTML='';
-    sample(options,options.length).forEach(option=>{const b=document.createElement('div');b.className='quiz-option';b.style.textAlign='center';b.textContent=option.label;b.addEventListener('click',()=>{const ok=option.value===correctValue;const msg=ok?'<span style="color:#2ecc71;font-weight:bold">Dobrze!</span>':'<span style="color:#e74c3c;font-weight:bold">Nie tym razem.</span> Poprawna odpowiedź: '+options.find(x=>x.value===correctValue).label+'.';finishAnswer(ok,msg,details||'',[]);});quizOptions.appendChild(b);});
+    sample(options,options.length).forEach(option=>{const b=document.createElement('div');b.className='quiz-option';b.style.textAlign='center';b.textContent=option.label;b.addEventListener('click',()=>{const ok=option.value===correctValue;const msg=ok?'<span style="color:#2ecc71;font-weight:bold">Dobrze!</span>':'<span style="color:#e74c3c;font-weight:bold">Nie tym razem.</span> Poprawna odpowiedź: '+options.find(x=>x.value===correctValue).label+'.';finishAnswer(ok,msg,details||'',placesToShow||[]);});quizOptions.appendChild(b);});
 }
 async function nextQuizQuestion(){
     await loadQuizGeography();
+    quizOptions.innerHTML='';
     const available=[];
     if(quizVoivodeships.length)available.push('voivodeship','voivodeship-return','voivodeship-presence');
     if(quizRegions.length)available.push('region','region-presence');
@@ -949,7 +970,7 @@ async function nextQuizQuestion(){
     const kind=available[Math.floor(Math.random()*available.length)];
     if(kind==='voivodeship'||kind==='region'){
         const getArea=kind==='region'?quizRegionAt:quizVoivodeshipAt;
-        const located=dated.map(place=>({place,area:parseCoordsMulti(place.coords).map(getArea).find(Boolean)||''})).filter(x=>x.area);
+        const located=dated.map(place=>({place,area:quizAreaForPlace(place,getArea)})).filter(x=>x.area);
         if(!located.length){quizTotal--;return nextClassicQuizQuestion();}
 
         // Pytanie dotyczy jednego konkretnego miejsca. Nie wolno budować
@@ -968,7 +989,7 @@ async function nextQuizQuestion(){
         const question=kind==='region'
             ? 'W jakim regionie leży <span style="color:#3498db">'+placeName+'</span>?'
             : 'W jakim województwie leży <span style="color:#3498db">'+placeName+'</span>?';
-        quizCustomOptions(question,opts,answer,'<div><b>'+placeName+'</b> · '+answer+'</div>');
+        quizCustomOptions(question,opts,answer,'<div><b>'+placeName+'</b> · '+answer+'</div>',[target.place]);
         showQuizPlacesOnMap([target.place],true);
         return;
     }
@@ -979,14 +1000,18 @@ async function nextQuizQuestion(){
         if(!allAreas.length){quizTotal--;return nextClassicQuizQuestion();}
         const area=allAreas[Math.floor(Math.random()*allAreas.length)];const yes=visited.has(area);
         const label=kind==='region-presence'?'regionie':'województwie';
-        quizQuestion.innerHTML='<strong>Czy kiedykolwiek byliście w '+label+' <span style="color:#3498db">'+area+'</span>?</strong>';
-        [{value:'yes',label:'Tak'},{value:'no',label:'Nie'}].forEach(x=>{const b=document.createElement('div');b.className='quiz-option';b.style.textAlign='center';b.textContent=x.label;b.addEventListener('click',()=>finishAnswer((x.value==='yes')===yes,yes?'Tak — ten obszar występuje w zapisach wizyt.':'Nie — nie ma go w zapisach odwiedzonych miejsc.','<div>'+area+'</div>',[]));quizOptions.appendChild(b);});
+        const areaLabel=kind==='voivodeship-presence'?quizVoivodeshipLocative(area):area;
+        quizQuestion.innerHTML='<strong>Czy kiedykolwiek byliście w '+label+' <span style="color:#3498db">'+areaLabel+'</span>?</strong>';
+        const areaPlaces=dated.filter(p=>parseCoordsMulti(p.coords).some(point=>getArea(point)===area));
+        [{value:'yes',label:'Tak'},{value:'no',label:'Nie'}].forEach(x=>{const b=document.createElement('div');b.className='quiz-option';b.style.textAlign='center';b.textContent=x.label;b.addEventListener('click',()=>finishAnswer((x.value==='yes')===yes,yes?'Tak — ten obszar występuje w zapisach wizyt.':'Nie — nie ma go w zapisach odwiedzonych miejsc.','<div>'+area+'</div>',yes?areaPlaces:[]));quizOptions.appendChild(b);});
         return;
     }
     if(kind==='voivodeship-return'){
-        const located=dated.map(place=>({place,area:parseCoordsMulti(place.coords).map(quizVoivodeshipAt).find(Boolean)||''})).filter(x=>x.area);
+        const located=dated.map(place=>({place,area:quizAreaForPlace(place,quizVoivodeshipAt)})).filter(x=>x.area);
         const candidates=located.filter(x=>located.some(y=>y.area===x.area&&getDateSortValue(y.place.date)>getDateSortValue(x.place.date)));
-        const target=(candidates.length?candidates:located)[Math.floor(Math.random()*(candidates.length?candidates:located).length)];
+        const pool=candidates.length?candidates:located;
+        if(!pool.length){quizTotal--;return nextClassicQuizQuestion();}
+        const target=pool[Math.floor(Math.random()*pool.length)];
         const later=located.filter(x=>x.area===target.area&&getDateSortValue(x.place.date)>getDateSortValue(target.place.date));
         const yes=later.length>0;quizQuestion.innerHTML='<strong>Po wizycie w <span style="color:#3498db">'+target.place.name+'</span> ('+target.area+') byliście jeszcze kiedyś w tym województwie?</strong>';
         [{value:'yes',label:'Tak'},{value:'no',label:'Nie'}].forEach(a=>{const b=document.createElement('div');b.className='quiz-option';b.style.textAlign='center';b.textContent=a.label;b.addEventListener('click',()=>finishAnswer((a.value==='yes')===yes,yes?'Tak — późniejsza wizyta: '+later[0].place.date:'Nie ma późniejszej wizyty w tym województwie.','<div>'+target.area+' · '+target.place.date+'</div>',[target.place,...later.slice(0,2).map(x=>x.place)]));quizOptions.appendChild(b);});
@@ -999,7 +1024,7 @@ async function nextQuizQuestion(){
         const correct=String(last.startDate);
         const opts=trips.map(t=>({value:String(t.startDate),label:new Date(t.startDate).toLocaleDateString('pl-PL')+' · '+t.countries.join(', ')}));
         if(opts.length<2){quizQuestion.innerHTML='<strong>Kiedy ostatnio byliście za granicą?</strong><br>'+opts[0].label;showQuizPlacesOnMap(last.visits.map(v=>v.place),false);return;}
-        quizCustomOptions('Kiedy rozpoczęła się ostatnia wycieczka zagraniczna?',opts,correct,'<div>'+opts.find(x=>x.value===correct).label+'</div>');
+        quizCustomOptions('Kiedy rozpoczęła się ostatnia wycieczka zagraniczna?',opts,correct,'<div>'+opts.find(x=>x.value===correct).label+'</div>',last.visits.map(v=>v.place));
         showQuizPlacesOnMap(last.visits.map(v=>v.place),false);return;
     }
     const between=[];for(let i=0;i<trips.length-2;i++){const middle=trips[i+1];const before=trips[i],after=trips[i+2];middle.countries.forEach(c=>between.push({middle,before,after,country:c}));}
@@ -1007,7 +1032,9 @@ async function nextQuizQuestion(){
     const item=between[Math.floor(Math.random()*between.length)];
     const countries=[...new Set(trips.flatMap(t=>t.countries))];
     const opts=[item.country,...sample(countries.filter(c=>c!==item.country),Math.min(2,countries.length-1))].map(x=>({value:x,label:x}));
-    quizCustomOptions('Jaki kraj odwiedziliście pomiędzy wycieczkami do '+item.before.countries.join('/')+' i '+item.after.countries.join('/')+'?',opts,item.country,'<div>'+new Date(item.middle.startDate).toLocaleDateString('pl-PL')+' · <b>'+item.country+'</b></div>');
+    const beforeYear=quizYearForTrip(item.before),middleYear=quizYearForTrip(item.middle),afterYear=quizYearForTrip(item.after);
+    const beforeLabel=quizTripCountries(item.before),afterLabel=quizTripCountries(item.after);
+    quizCustomOptions('Jaki kraj odwiedziliście pomiędzy wycieczkami do '+beforeLabel+' ('+beforeYear+') i '+afterLabel+' ('+afterYear+')?',opts,item.country,'<div><b>'+beforeLabel+'</b> · '+beforeYear+' → <b>'+item.country+'</b> · '+middleYear+' → <b>'+afterLabel+'</b> · '+afterYear+'</div>',item.middle.visits.map(v=>v.place));
     showQuizPlacesOnMap(item.middle.visits.map(v=>v.place),false);
 }
 
@@ -1132,6 +1159,11 @@ function handleYearAnswer(chosenYear, correctYear, targetPlace){
     finishAnswer(isCorrect, feedback, detailsHTML, [targetPlace]);
 }
 
+function quizAlbumLinks(places){
+    const albums=[...new Map((places||[]).flatMap(p=>p.albums||[]).filter(a=>a&&a.url).map(a=>[a.url,a])).values()];
+    if(!albums.length)return '';
+    return '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">'+albums.map((a,i)=>'<a href="'+a.url+'" target="_blank" rel="noopener noreferrer" class="btn btn-album"><i class="fas fa-images"></i> '+(i===0?'Zobacz zdjęcia z tej wycieczki':('Album '+(i+1)))+'</a>').join('')+'</div>';
+}
 function finishAnswer(isCorrect, feedbackText, detailsHTML, placesToShow) {
     if(isCorrect) quizScore++;
     quizOverlay.classList.remove('visible');
@@ -1149,6 +1181,7 @@ function finishAnswer(isCorrect, feedbackText, detailsHTML, placesToShow) {
             <div style="font-size:12px; color:#bdc3c7; font-weight:bold; margin-top:4px;">
                 Wynik całkowity: ${quizScore} / ${quizTotal}
             </div>
+            ${quizAlbumLinks(placesToShow)}
 
             <div style="display:flex; gap:10px; margin-top:8px;">
                 <button class="btn btn-success" id="btn-next-q">Następne pytanie <i class="fas fa-arrow-right"></i></button>
