@@ -250,7 +250,40 @@
             .menu-select { font-size: 12px; padding: 5px; }
             #quiz-box { padding:16px 14px; }
         }
-    </style>
+    
+        /* Nowy ekran statystyk: rozwijane kategorie i mapa jako osobny widok */
+        #stats-panel { position:fixed; z-index:2400; top:104px; left:12px; right:12px; max-height:calc(100vh - 116px); overflow:auto; background:rgba(30,43,56,.98); border:1px solid #607487; border-radius:12px; }
+        #stats-panel[data-view="numbers"] { max-height:calc(100vh - 116px); }
+        .stats-screen-head { display:flex; justify-content:space-between; align-items:flex-start; gap:14px; }
+        .stats-screen-head h2 { margin:0; font-size:19px; }
+        .stats-screen-head p,.stats-category-body p { margin:4px 0 10px; color:#c6d0d9; font-size:12px; line-height:1.45; }
+        .stats-head-actions,.stats-screen-tools { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+        .stats-action-btn { border:1px solid #7890a5; border-radius:7px; background:#34495e; color:#fff; padding:7px 10px; cursor:pointer; font-weight:650; }
+        .stats-action-btn:hover { background:#49657e; }
+        .stats-screen-tools { padding:9px 0; border-top:1px solid #40566b; border-bottom:1px solid #40566b; font-size:12px; }
+        .stats-screen-tools label { display:flex; align-items:center; gap:6px; white-space:nowrap; }
+        .stats-overview { display:grid; grid-template-columns:repeat(auto-fit,minmax(115px,1fr)); gap:8px; margin:10px 0; }
+        .stats-overview-card,.stats-album-types>div { display:flex; flex-direction:column; gap:3px; padding:9px; border:1px solid #40566b; border-radius:8px; background:#293b4c; }
+        .stats-overview-card b,.stats-album-types b { color:#f0b27a; font-size:22px; }
+        .stats-overview-card span,.stats-album-types span { color:#c6d0d9; font-size:11px; }
+        .stats-categories { display:grid; gap:7px; }
+        .stats-categories details { border:1px solid #506579; border-radius:8px; background:#293b4c; overflow:hidden; }
+        .stats-categories summary { display:flex; justify-content:space-between; gap:10px; padding:11px 12px; cursor:pointer; font-size:13px; font-weight:700; }
+        .stats-categories summary span { color:#f0b27a; font-size:11px; font-weight:600; }
+        .stats-category-body { padding:0 12px 12px; }
+        .stats-ranked-list { margin:0 0 10px; padding-left:22px; display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:5px 20px; font-size:12px; }
+        .stats-ranked-list li { padding:3px 0; }
+        .stats-ranked-list li b { margin-left:6px; color:#f0b27a; white-space:nowrap; }
+        .stats-ranked-list small { color:#c6d0d9; font-weight:400; }
+        .stats-action-btn[data-stats-map] { margin-top:5px; }
+        .stats-year-filter { display:flex; gap:12px; flex-wrap:wrap; margin:8px 0; }
+        .stats-map-footer { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-top:12px; padding-top:10px; border-top:1px solid #506579; font-size:12px; }
+        .stats-map-footer span { color:#c6d0d9; }
+        body.stats-map-fullscreen #map-container { position:fixed; inset:0; z-index:2200; width:100vw; height:100vh; }
+        body.stats-map-fullscreen #map { width:100%; height:100%; }
+        #stats-panel.stats-fullscreen-panel { top:8px; left:8px; right:8px; max-height:46vh; }
+        @media(max-width:700px){#stats-panel{top:100px;left:5px;right:5px;max-height:calc(100vh - 106px);padding:10px;}#stats-panel.stats-fullscreen-panel{top:5px;left:5px;right:5px;max-height:48vh}.stats-screen-head{flex-direction:column}.stats-head-actions{width:100%}.stats-action-btn{font-size:11px}.stats-overview{grid-template-columns:repeat(2,minmax(0,1fr))}.stats-ranked-list{grid-template-columns:1fr}}
+</style>
 </head>
 <body>
 <div id="container">
@@ -990,7 +1023,26 @@ const QUIZ_COUNTRY_NAMES={
 'North Cyprus':'Cypr Północny','Vatican':'Watykan','Holy See':'Watykan','Andorra':'Andora',
 'Monaco':'Monako','San Marino':'San Marino','Liechtenstein':'Liechtenstein'
 };
-function quizCountryAt(p){const point=[p.lng,p.lat],f=quizCountries.find(x=>quizPointInGeometryOrNear(point,x.geometry,250));if(!f)return '';const raw=f.properties.ADMIN||f.properties.NAME||f.properties.NAME_EN||f.properties.SOVEREIGNT||'';return QUIZ_COUNTRY_NAMES[raw]||raw;}
+function quizCountryAt(p){
+    const point=[p.lng,p.lat];
+    // Najpierw wymagamy rzeczywistego zawierania punktu w poligonie.
+    // Tolerancję granicy stosujemy dopiero wtedy, gdy żaden kraj nie zawiera GPS.
+    const exact=quizCountries.find(feature=>quizPointInGeometry(point,feature.geometry));
+    let feature=exact;
+    if(!feature){
+        let nearest=null,minDistance=250;
+        quizCountries.forEach(candidate=>{
+            const polygons=candidate.geometry&&candidate.geometry.type==='Polygon'?[candidate.geometry.coordinates]:candidate.geometry&&candidate.geometry.type==='MultiPolygon'?candidate.geometry.coordinates:[];
+            polygons.forEach(poly=>{
+                if(!Array.isArray(poly[0]))return;
+                const distance=quizDistanceToRingMeters(point,poly[0]);
+                if(distance<minDistance){minDistance=distance;nearest=candidate;}
+            });
+        });
+        feature=nearest;
+    }
+    return feature?quizCountryFeatureName(feature):'';
+}
 function quizVoivodeshipNameAtFeature(f){return f?(f.properties.nazwaJednostki||f.properties.NAZWA||f.properties.nazwa||''):'';}
 function quizVoivodeshipAt(p){return quizVoivodeshipsAt(p)[0]||'';}
 function quizVoivodeshipsAt(p){const point=[p.lng,p.lat];return [...new Set(quizVoivodeships.filter(f=>quizPointInGeometryOrNear(point,f.geometry,220)).map(quizVoivodeshipNameAtFeature).filter(Boolean))];}
@@ -1678,6 +1730,20 @@ function statsYearTagRows(){
  });
  return [...data.entries()].sort((a,b)=>Number(a[0])-Number(b[0]));
 }
+let statsIconsHidden=false,statsMapExpanded=false;
+function statsSetBaseIconsVisible(visible){
+    markers.forEach(item=>{if(!item.marker)return;if(visible){if(!map.hasLayer(item.marker))item.marker.addTo(map);}else if(map.hasLayer(item.marker))map.removeLayer(item.marker);});
+    areaPolygons.forEach(layer=>{if(visible){if(!map.hasLayer(layer))layer.addTo(map);}else if(map.hasLayer(layer))map.removeLayer(layer);});
+}
+function statsSetMapExpanded(expanded){
+    statsMapExpanded=expanded;
+    document.body.classList.toggle('stats-map-fullscreen',expanded);
+    const panel=document.getElementById('stats-panel');
+    if(panel)panel.classList.toggle('stats-fullscreen-panel',expanded);
+    const button=document.getElementById('stats-fullscreen-btn');
+    if(button)button.innerHTML=expanded?'⤢ Zmniejsz mapę':'⛶ Powiększ mapę';
+    setTimeout(()=>map.invalidateSize(),120);
+}
 async function renderTravelStats(){
  const panel=document.getElementById('stats-panel');clearStatsMap();
  panel.innerHTML='<div class="loader"><i class="fas fa-spinner fa-spin"></i> Obliczanie statystyk podróży…</div>';
@@ -1697,42 +1763,64 @@ async function renderTravelStats(){
  const classified=albumTypes.poland+albumTypes.foreign+albumTypes.mixed,percent=value=>classified?Math.round(value/classified*100):0;
  const years=[...new Set(allPlaces.flatMap(place=>getPlaceDates(place).map(getDateYear).filter(Boolean)))].sort((a,b)=>Number(a)-Number(b));
  const earliestYear=years[0]||'—',latestYear=years[years.length-1]||'—',ranked=map=>[...map.entries()].map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name,'pl'));
- const foreignPct=percent(albumTypes.foreign),polandPct=percent(albumTypes.poland),mixedPct=percent(albumTypes.mixed);
  const yearOptions=['<option value="all">Cały okres</option>',...years.map(year=>'<option value="'+year+'">'+year+'</option>')].join('');
  const annualRows=statsYearTagRows(),maxAnnual=Math.max(1,...annualRows.flatMap(([,v])=>[v.vacation,v.other]));
- panel.dataset.view='map';
+ const countryRows=ranked(new Map([...foreignCountries].map(name=>[name,statsAreaCounts(allPlaces,'countries').get(name)||0])));
+ const voivRows=ranked(voivodeshipCounts),macroRows=ranked(macroregionCounts),regionRows=ranked(regionCounts);
+ const mapButton=(mode,label)=>'<button type="button" class="stats-action-btn" data-stats-map="'+mode+'">Pokaż tę kategorię na mapie</button>';
+ const rankList=(rows,unit)=>rows.length?'<ol class="stats-ranked-list">'+rows.map(row=>'<li><span>'+statsEscape(row.name)+'</span><b>'+row.count+' <small>'+unit+'</small></b></li>').join('')+'</ol>':'<p class="stats-note">Brak danych.</p>';
+ panel.dataset.view='numbers';
  panel.innerHTML=`
- <div class="stats-toolbar">
-  <div class="stats-view-switch"><button type="button" class="stats-view-btn active" data-stats-view="map">Mapa</button><button type="button" class="stats-view-btn" data-stats-view="numbers">Liczby i zestawienia</button></div>
-  <div class="stats-map-controls"><label for="stats-map-mode">Obszar:</label><select id="stats-map-mode" class="menu-select"><option value="voivodeships">Województwa Polski</option><option value="countries">Kraje poza Polską</option><option value="macroregions">Makroregiony przyrodnicze</option></select><label for="stats-map-year">Rok:</label><select id="stats-map-year" class="menu-select">${yearOptions}</select><button id="stats-year-play" class="btn btn-success" type="button">▶ Animuj lata</button></div>
-  <div class="stats-note stats-map-note">Kolor i liczba oznaczają liczbę wierszy z GPS przypadających na obszar. Jeden wiersz liczy się najwyżej raz w danym obszarze, nawet jeśli ma kilka współrzędnych. To liczba zapisów wizyt, nie automatycznie liczba albumów lub noclegów. Daty w bazie: ${earliestYear}–${latestYear}.</div>
+ <div class="stats-screen-head">
+  <div><h2>Statystyki podróży</h2><p>Wybierz kategorię, rozwiń szczegóły i w razie potrzeby pokaż ją na mapie.</p></div>
+  <div class="stats-head-actions"><button type="button" id="stats-fullscreen-btn" class="stats-action-btn">⛶ Powiększ mapę</button><button type="button" id="stats-close-btn" class="stats-action-btn">Zamknij ✕</button></div>
  </div>
- <div id="stats-numbers-view" hidden>
-  <div class="stats-grid"><div class="stats-card"><div class="stats-value">${albumMap.size}</div><div class="stats-label">unikalnych albumów ze zdjęciami</div></div><div class="stats-card"><div class="stats-value">${foreignCountries.size}</div><div class="stats-label">odwiedzonych krajów poza Polską</div></div><div class="stats-card"><div class="stats-value">${regionCounts.size}</div><div class="stats-label">odwiedzonych regionów z arkusza</div></div><div class="stats-card"><div class="stats-value">${[...voivodeshipCounts.values()].filter(Boolean).length}/16</div><div class="stats-label">odwiedzonych województw</div></div></div>
-  <h3 class="stats-section-title">Albumy fotograficzne</h3>
-  <div class="stats-grid"><div class="stats-card"><div class="stats-value">${foreignPct}%</div><div class="stats-label">zagranica · ${albumTypes.foreign} albumów</div><div class="stats-bar"><span class="stats-bar-fill" style="--bar-width:${foreignPct}%"></span></div></div><div class="stats-card"><div class="stats-value">${polandPct}%</div><div class="stats-label">Polska · ${albumTypes.poland} albumów</div><div class="stats-bar"><span class="stats-bar-fill" style="--bar-width:${polandPct}%"></span></div></div><div class="stats-card"><div class="stats-value">${mixedPct}%</div><div class="stats-label">mieszane · ${albumTypes.mixed} albumów</div><div class="stats-bar"><span class="stats-bar-fill" style="--bar-width:${mixedPct}%"></span></div></div></div>
-  <div class="stats-note">Jednostką jest unikalny URL albumu, a nie wpis wizyty. Klasyfikacja na podstawie krajów rozpoznanych z GPS wpisów powiązanych z albumem. Albumy bez kraju: ${albumTypes.unknown}. Procenty dotyczą ${classified} sklasyfikowanych albumów.</div>
-  <div class="stats-grid"><div class="stats-card">${statsRankHTML('Regiony z arkusza – liczba wpisów wizyt',ranked(regionCounts))}</div><div class="stats-card">${statsRankHTML('Makroregiony przyrodnicze – liczba wpisów wizyt',ranked(macroregionCounts))}</div></div>
-  <h3 class="stats-section-title">Porównanie lat i tagów</h3><div class="stats-note">„Wakacje” = wpis z tagiem zawierającym słowo „wakacje”. „Inne tagi” = wpis z co najmniej jednym innym tagiem. Wpis z kilkoma tagami może trafić do obu grup; to częstość oznaczeń, a nie liczba rozłącznych wyjazdów.</div>
-  <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0"><label for="stats-year-from">Od roku:</label><select id="stats-year-from" class="menu-select">${years.map(year=>'<option value="'+year+'">'+year+'</option>').join('')}</select><label for="stats-year-to">Do roku:</label><select id="stats-year-to" class="menu-select">${years.map(year=>'<option value="'+year+'">'+year+'</option>').join('')}</select></div>
-  <div id="stats-year-tags">${annualRows.map(([year,value])=>'<div class="stats-year-row" data-year="'+year+'"><b>'+year+'</b><div class="stats-year-bars"><div class="stats-year-line"><span>Wakacje</span><i style="--bar-width:'+value.vacation/maxAnnual*100+'%"></i><b>'+value.vacation+'</b></div><div class="stats-year-line"><span>Inne tagi</span><i style="--bar-width:'+value.other/maxAnnual*100+'%"></i><b>'+value.other+'</b></div></div><small>'+value.total+' wpisów łącznie</small></div>').join('')||'<div class="stats-note">Brak datowanych wpisów.</div>'}</div>
- </div>`;
- const modeSelect=document.getElementById('stats-map-mode'),yearSelect=document.getElementById('stats-map-year'),updateMap=()=>statsDrawMap(modeSelect.value,yearSelect.value);
- modeSelect.addEventListener('change',updateMap);yearSelect.addEventListener('change',updateMap);updateMap();
- const playButton=document.getElementById('stats-year-play');
- playButton.addEventListener('click',()=>{if(statsYearAnimationTimer!==null){stopStatsYearAnimation();return;}const values=[...yearSelect.options].map(option=>option.value).filter(value=>value!=='all');if(!values.length)return;let index=0;const showYear=()=>{yearSelect.value=values[index];updateMap();index=(index+1)%values.length;};showYear();playButton.textContent='⏸ Zatrzymaj';statsYearAnimationTimer=setInterval(showYear,1300);});
+ <div class="stats-screen-tools">
+  <label><input type="checkbox" id="stats-hide-icons" ${statsIconsHidden?'checked':''}> Ukryj ikony miejsc na mapie</label>
+  <label for="stats-map-year">Rok:</label><select id="stats-map-year" class="menu-select">${yearOptions}</select>
+  <span class="stats-note">Liczby na mapie = liczba wpisów wizyt, nie albumów ani noclegów. Jeden wpis liczymy najwyżej raz w danym obszarze.</span>
+ </div>
+ <div class="stats-overview">
+  <div class="stats-overview-card"><b>${albumMap.size}</b><span>unikalne albumy</span></div>
+  <div class="stats-overview-card"><b>${foreignCountries.size}</b><span>odwiedzone kraje poza Polską</span></div>
+  <div class="stats-overview-card"><b>${regionCounts.size}</b><span>regiony z arkusza</span></div>
+  <div class="stats-overview-card"><b>${[...voivodeshipCounts.values()].filter(Boolean).length}/16</b><span>województwa</span></div>
+ </div>
+ <div class="stats-categories">
+  <details open><summary>Kraje poza Polską <span>${foreignCountries.size} krajów</span></summary><div class="stats-category-body"><p>Lista krajów rozpoznanych na podstawie współrzędnych GPS. Liczba oznacza wpisy wizyt, które mają co najmniej jeden punkt GPS w danym kraju.</p>${rankList(countryRows,'wpisów')}${mapButton('countries','Kraje')}</div></details>
+  <details><summary>Województwa Polski <span>${voivRows.length} odwiedzonych</span></summary><div class="stats-category-body"><p>Liczba wpisów wizyt przypisanych do województwa. Wpis z kilkoma współrzędnymi liczy się raz w każdym województwie, w którym ma punkt.</p>${rankList(voivRows,'wpisów')}${mapButton('voivodeships','Województwa')}</div></details>
+  <details><summary>Makroregiony przyrodnicze <span>${macroRows.length} odwiedzonych</span></summary><div class="stats-category-body"><p>Liczba wpisów wizyt przypisanych do makroregionu na podstawie GPS.</p>${rankList(macroRows,'wpisów')}${mapButton('macroregions','Makroregiony')}</div></details>
+  <details><summary>Regiony z arkusza <span>${regionRows.length} odwiedzonych</span></summary><div class="stats-category-body"><p>Liczba wpisów wizyt przypisanych do regionu z arkusza; alternatywne nazwy tego samego obszaru są łączone.</p>${rankList(regionRows,'wpisów')}${mapButton('regions','Regiony')}</div></details>
+  <details><summary>Albumy fotograficzne <span>${albumMap.size} albumów</span></summary><div class="stats-category-body"><p>Jednostką jest unikalny URL albumu. Klasyfikacja na podstawie krajów rozpoznanych z GPS wpisów powiązanych z albumem.</p><div class="stats-overview stats-album-types"><div><b>${albumTypes.foreign}</b><span>Zagranica · ${percent(albumTypes.foreign)}%</span></div><div><b>${albumTypes.poland}</b><span>Polska · ${percent(albumTypes.poland)}%</span></div><div><b>${albumTypes.mixed}</b><span>Mieszane · ${percent(albumTypes.mixed)}%</span></div><div><b>${albumTypes.unknown}</b><span>Bez klasyfikacji</span></div></div><p class="stats-note">Procenty dotyczą ${classified} sklasyfikowanych albumów.</p></div></details>
+  <details><summary>Aktywność w latach i tagi <span>${earliestYear}–${latestYear}</span></summary><div class="stats-category-body"><p>Porównanie liczby wpisów z tagiem „wakacje” i wpisów z innymi tagami. Jeden wpis może wystąpić w obu grupach.</p><div class="stats-year-filter"><label>Od <select id="stats-year-from" class="menu-select">${years.map(y=>'<option>'+y+'</option>').join('')}</select></label><label>Do <select id="stats-year-to" class="menu-select">${years.map(y=>'<option>'+y+'</option>').join('')}</select></label></div><div id="stats-year-tags">${annualRows.map(([year,value])=>'<div class="stats-year-row" data-year="'+year+'"><b>'+year+'</b><div class="stats-year-bars"><div class="stats-year-line"><span>Wakacje</span><i style="--bar-width:'+value.vacation/maxAnnual*100+'%"></i><b>'+value.vacation+'</b></div><div class="stats-year-line"><span>Inne tagi</span><i style="--bar-width:'+value.other/maxAnnual*100+'%"></i><b>'+value.other+'</b></div></div><small>'+value.total+' wpisów łącznie</small></div>').join('')}</div></div></details>
+ </div>
+ <div class="stats-map-footer"><b id="stats-map-title">Mapa: województwa Polski</b><span id="stats-map-unit">Jednostka: wpisy wizyt z GPS</span><button type="button" id="stats-year-play" class="stats-action-btn">▶ Animuj lata</button></div>
+ `;
+ const yearSelect=document.getElementById('stats-map-year');
+ let activeMapMode='voivodeships';
+ const draw=()=>{const counts=statsDrawMap(activeMapMode,yearSelect.value);const labels={countries:'kraje poza Polską',voivodeships:'województwa Polski',macroregions:'makroregiony przyrodnicze',regions:'regiony z arkusza'};document.getElementById('stats-map-title').textContent='Mapa: '+labels[activeMapMode];document.getElementById('stats-map-unit').textContent='Jednostka: '+(activeMapMode==='regions'?'wpisy wizyt przypisane do regionu':'wpisy wizyt z co najmniej jednym GPS w obszarze');};
+ function drawRegions(year){clearStatsMap();const records=statsRecordsForYear(year),counts=new Map();records.forEach(place=>{const names=new Set();parseCoordsMulti(place.coords||'').forEach(point=>quizRegionNamesAt(point).forEach(name=>names.add(name)));names.forEach(name=>counts.set(name,(counts.get(name)||0)+1));});document.getElementById('stats-map-title').textContent='Mapa: regiony z arkusza';document.getElementById('stats-map-unit').textContent='Jednostka: wpisy wizyt przypisane do regionu';return counts;}
+ document.querySelectorAll('[data-stats-map]').forEach(button=>button.addEventListener('click',()=>{activeMapMode=button.dataset.statsMap;if(activeMapMode==='regions'){const counts=drawRegions(yearSelect.value);document.getElementById('stats-map-title').textContent='Mapa: regiony z arkusza ('+counts.size+' nazw)';}else draw();setTimeout(()=>map.invalidateSize(),100);}));
+ yearSelect.addEventListener('change',()=>activeMapMode==='regions'?drawRegions(yearSelect.value):draw());
+ document.getElementById('stats-hide-icons').addEventListener('change',event=>{statsIconsHidden=event.target.checked;statsSetBaseIconsVisible(!statsIconsHidden);});
+ document.getElementById('stats-fullscreen-btn').addEventListener('click',()=>statsSetMapExpanded(!statsMapExpanded));
+ document.getElementById('stats-close-btn').addEventListener('click',()=>document.getElementById('stats-btn').click());
  const fromSelect=document.getElementById('stats-year-from'),toSelect=document.getElementById('stats-year-to');
  if(years.length){fromSelect.value=years[0];toSelect.value=years[years.length-1];}
  const filterAnnualRows=()=>{const from=Number(fromSelect.value||years[0]),to=Number(toSelect.value||years[years.length-1]),min=Math.min(from,to),max=Math.max(from,to);document.querySelectorAll('#stats-year-tags .stats-year-row').forEach(row=>{const year=Number(row.dataset.year);row.style.display=year>=min&&year<=max?'grid':'none';});};
- fromSelect.addEventListener('change',filterAnnualRows);toSelect.addEventListener('change',filterAnnualRows);filterAnnualRows();
- document.querySelectorAll('[data-stats-view]').forEach(button=>button.addEventListener('click',()=>{const view=button.dataset.statsView;panel.dataset.view=view;document.getElementById('stats-numbers-view').hidden=view!=='numbers';document.querySelectorAll('[data-stats-view]').forEach(item=>item.classList.toggle('active',item===button));if(view==='numbers'){stopStatsYearAnimation();clearStatsMap();}else updateMap();}));
+ if(fromSelect&&toSelect){fromSelect.addEventListener('change',filterAnnualRows);toSelect.addEventListener('change',filterAnnualRows);filterAnnualRows();}
+ const playButton=document.getElementById('stats-year-play');
+ playButton.addEventListener('click',()=>{if(statsYearAnimationTimer!==null){stopStatsYearAnimation();return;}const values=[...yearSelect.options].map(option=>option.value).filter(value=>value!=='all');if(!values.length)return;let index=0;const showYear=()=>{yearSelect.value=values[index];activeMapMode==='regions'?drawRegions(yearSelect.value):draw();index=(index+1)%values.length;};showYear();playButton.textContent='⏸ Zatrzymaj';statsYearAnimationTimer=setInterval(showYear,1300);});
+ draw();
 }
+
 document.getElementById('stats-btn').addEventListener('click',async()=>{
     const panel=document.getElementById('stats-panel');
     const visible=!panel.classList.contains('visible');
     panel.classList.toggle('visible',visible);
     document.getElementById('stats-btn').classList.toggle('active',visible);
-    if(visible)await renderTravelStats();else {stopStatsYearAnimation();clearStatsMap();}
+    if(visible){statsSetBaseIconsVisible(!statsIconsHidden);await renderTravelStats();}
+    else {stopStatsYearAnimation();clearStatsMap();statsSetMapExpanded(false);statsSetBaseIconsVisible(true);}
 });
 const quizSettingsPanel=document.getElementById('quiz-settings-panel');
 const quizDateShareInput=document.getElementById('quiz-date-share');
