@@ -1450,7 +1450,6 @@ async function nextQuizQuestion(){
         return;
     }
     const trips=quizForeignTrips();
-    if(!trips.length){quizTotal--;return nextClassicQuizQuestion();}
     if(kind==='foreign-country-choice'){
         const allCountries=[...new Set(quizCountries.map(quizCountryFeatureName).filter(name=>name&&name!=='Polska'))];
         const countryPlacesByName=quizPlacesByCountry();
@@ -1471,8 +1470,7 @@ async function nextQuizQuestion(){
     }
     if(kind==='country-presence'){
         const allCountries=[...new Set(quizCountries.map(quizCountryFeatureName).filter(name=>name&&name!=='Polska'))];
-        const countryPlacesByName=new Map();
-        allCountries.forEach(country=>countryPlacesByName.set(country,quizPlacesInArea(quizCountryAt,country)));
+        const countryPlacesByName=quizPlacesByCountry();
         const visited=allCountries.filter(country=>(countryPlacesByName.get(country)||[]).length);
         const notVisited=allCountries.filter(country=>!(countryPlacesByName.get(country)||[]).length);
         const source=Math.random()<.5?visited:notVisited;
@@ -1501,6 +1499,7 @@ async function nextQuizQuestion(){
         showQuizAnswerCountries([country]);
         return;
     }
+    if(!trips.length){quizTotal--;return nextClassicQuizQuestion();}
     if(kind==='foreign-latest'){
         const last=trips[trips.length-1];
         // Pytamy o datę, więc nazwy krajów nie mogą znajdować się w wariantach odpowiedzi.
