@@ -485,7 +485,22 @@ function buildConvexPolygon(points) {
 }
 
 function buildShape(pts) {
-    return pts.length===2 ? buildEllipse(pts[0],pts[1]) : buildConvexPolygon(pts);
+    if (pts.length === 2) return buildEllipse(pts[0], pts[1]);
+    const hull = buildConvexPolygon(pts);
+    // Punkty współliniowe nie tworzą poprawnego wielokąta — użyj wtedy elipsy.
+    if (hull.length < 3) {
+        let pair = [pts[0], pts[1]], maxDistance = -1;
+        for (let i = 0; i < pts.length; i++) {
+            for (let j = i + 1; j < pts.length; j++) {
+                const a = toFlat(pts[i], calcCentroid([pts[i], pts[j]]));
+                const b = toFlat(pts[j], calcCentroid([pts[i], pts[j]]));
+                const distance = Math.hypot(b.x - a.x, b.y - a.y);
+                if (distance > maxDistance) { maxDistance = distance; pair = [pts[i], pts[j]]; }
+            }
+        }
+        return buildEllipse(pair[0], pair[1]);
+    }
+    return hull;
 }
 
 // ============================================================
@@ -628,40 +643,80 @@ function setupFilters(places) {
 //  MARKERY + OBSZARY
 // ============================================================
 function addMarkers(places) {
-    markers.forEach(m=>map.removeLayer(m.marker)); markers=[];
-    areaPolygons.forEach(p=>map.removeLayer(p));   areaPolygons=[];
+    markers.forEach(m => map.removeLayer(m.marker));
+    markers = [];
+    areaPolygons.forEach(p => map.removeLayer(p));
+    areaPolygons = [];
 
-    places.forEach(place=>{
-        const points=parseCoordsMulti(place.coords);
-        if(!points.length) return;
-        
-        const markerLatLng = [points[0].lat, points[0].lng];
-        let isArea = points.length > 1;
+    // Wiersze arkusza są zapisami wizyt. Na mapie łączymy je dopiero
+    // w grupy miejsca (nazwa przed dwukropkiem), po zastosowaniu filtrów.
+    const groups = new Map();
+    places.forEach(record => {
+        if (!groups.has(record.name)) groups.set(record.name, []);
+        groups.get(record.name).push(record);
+    });
 
-        if (isArea) {
-            const poly = L.polygon(buildShape(points),{
-                color:currentColor, weight:2.5, opacity:.9,
-                dashArray:'8,6', fillColor:currentColor, fillOpacity:.28,
+    groups.forEach((records, groupName) => {
+        // Główne wpisy pobieramy z wybranego roku, ale nie odcinamy ich
+        // filtrem kategorii: jeśli tag ma tylko wpis pomocniczy, jego obszar
+        // nadal musi być zakotwiczony w centralnym miejscu.
+        const primaryRecords = allPlaces.filter(record =>
+            record.name === groupName &&
+            !record.subName &&
+            (currentYearFilter === 'all' || getPlaceDates(record).some(value => getDateYear(value) === currentYearFilter))
+        );
+        const helperRecords = records.filter(record => !!record.subName);
+
+        // Gdy brak wpisu głównego w tym roku, zachowujemy widoczność grupy
+        // i używamy pierwszego pasującego wpisu jako punktu centralnego.
+        const centerRecords = primaryRecords.length ? primaryRecords : records.slice(0, 1);
+        const centerPoints = centerRecords.flatMap(record => parseCoordsMulti(record.coords));
+        const helperPoints = helperRecords.flatMap(record => parseCoordsMulti(record.coords));
+        const allPoints = [...centerPoints, ...helperPoints];
+        if (!allPoints.length) return;
+
+        const center = calcCentroid(centerPoints.length ? centerPoints : allPoints);
+        const markerLatLng = [center.lat, center.lng];
+
+        // Obszar obejmuje centralne miejsce oraz wszystkie punkty wpisów
+        // pomocniczych. Wpisy pomocnicze nie otrzymują własnych ikon.
+        const uniquePoints = [];
+        const seen = new Set();
+        [center, ...centerPoints, ...helperPoints].forEach(point => {
+            const key = point.lat.toFixed(7) + ',' + point.lng.toFixed(7);
+            if (!seen.has(key)) { seen.add(key); uniquePoints.push(point); }
+        });
+
+        if (uniquePoints.length > 1) {
+            const poly = L.polygon(buildShape(uniquePoints), {
+                color: currentColor, weight: 2.5, opacity: .9,
+                dashArray: '8,6', fillColor: currentColor, fillOpacity: .28,
                 lineJoin: 'round'
             }).addTo(map);
-            poly.on('click',e=>{
+            poly.on('click', e => {
                 L.DomEvent.stopPropagation(e);
-                selectPlace(place,{getLatLng:()=>L.latLng(markerLatLng)});
+                selectPlace({name: groupName, records}, {getLatLng: () => L.latLng(markerLatLng)});
             });
             areaPolygons.push(poly);
         }
 
-        const marker = L.marker(markerLatLng,{
-            icon:createMarkerIcon(), title:place.name, opacity: 1
+        const groupData = {
+            name: groupName,
+            records,
+            description: records.map(record => record.description).filter(Boolean).join('<div style="margin:8px 0;border-top:1px solid #34495e;"></div>')
+        };
+        const marker = L.marker(markerLatLng, {
+            icon: createMarkerIcon(), title: groupName, opacity: 1
         }).addTo(map);
-        
-        marker.on('click',()=>selectPlace(place,marker));
-        markers.push({marker,data:place,isArea});
+
+        marker.on('click', () => selectPlace(groupData, marker));
+        markers.push({marker, data: groupData, isArea: uniquePoints.length > 1});
     });
 
-    if(markers.length>0)
-        map.fitBounds(L.featureGroup(markers.map(m=>m.marker)).getBounds(),{padding:[30,30]});
-    else map.setView([54.40,18.62],12);
+    if (markers.length > 0)
+        map.fitBounds(L.featureGroup(markers.map(m => m.marker)).getBounds(), {padding: [30, 30]});
+    else
+        map.setView([54.40, 18.62], 12);
 }
 
 function refreshMarkers(){ applyFilters(); }
