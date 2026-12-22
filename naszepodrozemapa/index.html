@@ -278,6 +278,7 @@
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+    <script src="polygon-clipping.umd.min.js"></script>
 <script>
 // ============================================================
 //  WYGLĄD MARKERÓW
@@ -909,6 +910,106 @@ function quizVoivodeshipAt(p){const f=quizVoivodeships.find(x=>quizPointInGeomet
 function quizParseCSV(t){const out=[];let row=[],v='',q=false;for(let i=0;i<t.length;i++){const c=t[i];if(q){if(c==='"'&&t[i+1]==='"'){v+='"';i++;}else if(c==='"')q=false;else v+=c;}else if(c==='"'&&!v)q=true;else if(c===','){row.push(v);v='';}else if(c==='\n'||c==='\r'){if(c==='\r'&&t[i+1]==='\n')i++;row.push(v);if(row.some(x=>x.trim()))out.push(row);row=[];v='';}else v+=c;}if(v||row.length){row.push(v);if(row.some(x=>x.trim()))out.push(row);}return out;}
 async function quizFetchFeatures(url){const r=await fetch(url);if(!r.ok)throw Error('HTTP '+r.status);const j=await r.json();return j.features||[];}
 async function loadQuizGeography(){if(quizGeoPromise)return quizGeoPromise;quizGeoPromise=(async()=>{await Promise.all([quizFetchFeatures('https://ogcapi.geoportal.gov.pl/res/ims/maps/PRG/apiFeatures/collections/GranicaWojewodztwa/items?f=json&limit=100').then(x=>quizVoivodeships=x).catch(e=>console.warn('PRG:',e)),quizFetchFeatures('https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson').then(x=>quizCountries=x).catch(e=>console.warn('Granice państw:',e)),(async()=>{const r=await fetch('https://docs.google.com/spreadsheets/d/1TmRHJDv6IMlGwg761JV50M8vS4zXTdWBtjDziAleSQI/gviz/tq?tqx=out:csv&sheet=panstwamiasta');if(!r.ok)throw Error('HTTP '+r.status);quizRegions=quizParseCSV(await r.text()).slice(1).map(a=>({points:parseCoordsMulti(String(a[1]||'')),region:String(a[2]||'').trim()})).filter(x=>x.points.length&&x.region);})().catch(e=>console.warn('Regiony:',e))]);})();return quizGeoPromise;}
+// Geometria regionów: ten sam algorytm Voronoi i przycinanie do granicy Polski
+// co w prostodocelu.racibo.pl. Punkty i przypisania regionów pochodzą z karty panstwamiasta.
+let quizRegionBoundaryPromise=null, quizRegionCellsByName=null;
+const QUIZ_REGION_BOUNDS={south:48.8,north:55.2,west:13.8,east:24.4};
+function quizRegionColor(name){
+    let hash=0;for(let i=0;i<String(name).length;i++)hash=((hash<<5)-hash+String(name).charCodeAt(i))|0;
+    return 'hsl('+Math.abs(hash)%360+',68%,58%)';
+}
+async function loadQuizRegionBoundary(){
+    if(quizRegionBoundaryPromise)return quizRegionBoundaryPromise;
+    quizRegionBoundaryPromise=(async()=>{
+        const r=await fetch('poland-boundary.geojson');
+        if(!r.ok)throw Error('Nie udało się pobrać granicy Polski.');
+        const f=await r.json(),g=f&&f.geometry;
+        if(!g||!['Polygon','MultiPolygon'].includes(g.type)||!Array.isArray(g.coordinates))throw Error('Nieprawidłowa geometria granicy Polski.');
+        return g;
+    })();
+    try{return await quizRegionBoundaryPromise;}finally{quizRegionBoundaryPromise=null;}
+}
+function buildQuizRegionCells(boundaryGeometry){
+    if(!window.polygonClipping||typeof window.polygonClipping.intersection!=='function')throw Error('Nie załadowano biblioteki przycinania obszarów regionów.');
+    const bounds=QUIZ_REGION_BOUNDS,scaleX=Math.cos(((bounds.south+bounds.north)/2)*Math.PI/180);
+    const minX=bounds.west*scaleX,maxX=bounds.east*scaleX,minY=bounds.south,maxY=bounds.north;
+    const boundaryPolygons=boundaryGeometry.type==='Polygon'?[boundaryGeometry.coordinates]:boundaryGeometry.coordinates;
+    const polandMultiPolygon=boundaryPolygons.map(rings=>rings.map(ring=>ring.map(point=>[Number(point[0])*scaleX,Number(point[1])])));
+    const unique=new Map();
+    quizRegions.forEach(row=>(row.points||[]).forEach(point=>{
+        const lat=Number(point.lat),lng=Number(point.lng);
+        if(!Number.isFinite(lat)||!Number.isFinite(lng)||lat<bounds.south||lat>bounds.north||lng<bounds.west||lng>bounds.east)return;
+        const key=lat.toFixed(5)+','+lng.toFixed(5);
+        if(!unique.has(key))unique.set(key,{lat,lng,x:lng*scaleX,y:lat,regions:[]});
+        const entry=unique.get(key);
+        if(!entry.regions.some(name=>name.toLocaleLowerCase('pl')===row.region.toLocaleLowerCase('pl')))entry.regions.push(row.region);
+    }));
+    const sites=Array.from(unique.values()),cells=new Map();
+    sites.forEach((site,index)=>{
+        let polygon=[[minX,minY],[maxX,minY],[maxX,maxY],[minX,maxY]];
+        for(let otherIndex=0;otherIndex<sites.length&&polygon.length;otherIndex++){
+            if(otherIndex===index)continue;
+            const other=sites[otherIndex],nx=other.x-site.x,ny=other.y-site.y;
+            const limit=(other.x*other.x+other.y*other.y-site.x*site.x-site.y*site.y)/2,clipped=[];
+            for(let i=0;i<polygon.length;i++){
+                const current=polygon[i],previous=polygon[(i+polygon.length-1)%polygon.length];
+                const cv=nx*current[0]+ny*current[1]-limit,pv=nx*previous[0]+ny*previous[1]-limit;
+                const ci=cv<=1e-10,pi=pv<=1e-10;
+                if(ci!==pi){const den=pv-cv,t=Math.abs(den)<1e-12?0:pv/den;clipped.push([previous[0]+(current[0]-previous[0])*t,previous[1]+(current[1]-previous[1])*t]);}
+                if(ci)clipped.push(current);
+            }
+            polygon=clipped;
+        }
+        if(polygon.length<3)return;
+        const ring=polygon.map(point=>point.slice()),first=ring[0],last=ring[ring.length-1];
+        if(first[0]!==last[0]||first[1]!==last[1])ring.push(first.slice());
+        const intersections=window.polygonClipping.intersection(polandMultiPolygon,[[ring]])||[];
+        intersections.forEach(poly=>{
+            const outer=poly&&poly[0];if(!Array.isArray(outer)||outer.length<4)return;
+            const latlngs=outer.slice(0,-1).map(([x,y])=>[y,x/scaleX]);
+            if(latlngs.length<3)return;
+            site.regions.forEach(region=>{
+                if(!cells.has(region))cells.set(region,[]);
+                cells.get(region).push(latlngs);
+            });
+        });
+    });
+    return cells;
+}
+function quizRegionOuterSegments(rings){
+    const edges=new Map(),keyPoint=p=>Number(p[0]).toFixed(6)+','+Number(p[1]).toFixed(6);
+    (rings||[]).forEach(ring=>{for(let i=0;i<ring.length;i++){
+        const a=ring[i],b=ring[(i+1)%ring.length],ka=keyPoint(a),kb=keyPoint(b);
+        if(ka===kb)continue;const key=ka<kb?ka+'|'+kb:kb+'|'+ka;
+        if(!edges.has(key))edges.set(key,{count:0,segment:[a,b]});edges.get(key).count++;
+    }});
+    return Array.from(edges.values()).filter(edge=>edge.count===1).map(edge=>edge.segment);
+}
+async function showQuizAnswerRegions(names){
+    const wanted=[...new Set((names||[]).filter(Boolean))];
+    if(!wanted.length)return;
+    try{
+        if(!quizRegionCellsByName){
+            const boundary=await loadQuizRegionBoundary();
+            quizRegionCellsByName=buildQuizRegionCells(boundary);
+        }
+        const bounds=[];
+        wanted.forEach(name=>{
+            const rings=quizRegionCellsByName.get(name)||[];
+            if(!rings.length)return;
+            const color=quizRegionColor(name);
+            rings.forEach(ring=>{
+                const layer=L.polygon(ring,{color,weight:0,opacity:0,fillColor:color,fillOpacity:.09,lineJoin:'round'}).addTo(map);
+                quizHighlights.push(layer);ring.forEach(point=>bounds.push(point));
+            });
+            quizRegionOuterSegments(rings).forEach(segment=>{
+                const layer=L.polyline(segment,{color,weight:2,opacity:.95,dashArray:'5,3',lineJoin:'round'}).addTo(map);
+                quizHighlights.push(layer);
+            });
+        });
+        if(bounds.length)map.fitBounds(bounds,{padding:[35,35],maxZoom:7});
+    }catch(error){console.warn('Nie udało się narysować regionów w quizie:',error);}
+}
 function quizRegionAt(p){let best='',d0=50000;quizRegions.forEach(r=>r.points.forEach(q=>{const d=Math.hypot((q.lat-p.lat)*111320,(q.lng-p.lng)*111320*Math.cos(p.lat*Math.PI/180));if(d<d0){d0=d;best=r.region;}}));return best;}
 function quizVoivodeshipLocative(area){const forms={'dolnośląskie':'dolnośląskim','kujawsko-pomorskie':'kujawsko-pomorskim','lubelskie':'lubelskim','lubuskie':'lubuskim','łódzkie':'łódzkim','małopolskie':'małopolskim','mazowieckie':'mazowieckim','opolskie':'opolskim','podkarpackie':'podkarpackim','podlaskie':'podlaskim','pomorskie':'pomorskim','śląskie':'śląskim','świętokrzyskie':'świętokrzyskim','warmińsko-mazurskie':'warmińsko-mazurskim','wielkopolskie':'wielkopolskim','zachodniopomorskie':'zachodniopomorskim'};return forms[String(area||'').toLocaleLowerCase('pl-PL')]||area;}
 function quizAreaForPlace(place,getArea){const found=parseCoordsMulti(place.coords).map(getArea).filter(Boolean);if(!found.length)return '';const counts=new Map();found.forEach(x=>counts.set(x,(counts.get(x)||0)+1));return [...counts.entries()].sort((a,b)=>b[1]-a[1])[0][0];}
@@ -973,9 +1074,9 @@ function showQuizPlacesOnMap(places, showDetails = false){
     else if(bounds.length===1) map.setView(bounds[0],13);
 }
 
-function quizCustomOptions(question, options, correctValue, details, placesToShow=[]){
+function quizCustomOptions(question, options, correctValue, details, placesToShow=[], regionsToShow=[]){
     quizQuestion.innerHTML='<strong>'+question+'</strong>';quizOptions.innerHTML='';
-    sample(options,options.length).forEach(option=>{const b=document.createElement('div');b.className='quiz-option';b.style.textAlign='center';b.textContent=option.label;b.addEventListener('click',()=>{const ok=option.value===correctValue;const msg=ok?'<span style="color:#2ecc71;font-weight:bold">Dobrze!</span>':'<span style="color:#e74c3c;font-weight:bold">Nie tym razem.</span> Poprawna odpowiedź: '+options.find(x=>x.value===correctValue).label+'.';finishAnswer(ok,msg,details||'',placesToShow||[]);});quizOptions.appendChild(b);});
+    sample(options,options.length).forEach(option=>{const b=document.createElement('div');b.className='quiz-option';b.style.textAlign='center';b.textContent=option.label;b.addEventListener('click',()=>{const ok=option.value===correctValue;const msg=ok?'<span style="color:#2ecc71;font-weight:bold">Dobrze!</span>':'<span style="color:#e74c3c;font-weight:bold">Nie tym razem.</span> Poprawna odpowiedź: '+options.find(x=>x.value===correctValue).label+'.';finishAnswer(ok,msg,details||'',placesToShow||[],regionsToShow||[]);});quizOptions.appendChild(b);});
 }
 async function nextQuizQuestion(){
     await loadQuizGeography();
@@ -1011,7 +1112,7 @@ async function nextQuizQuestion(){
         const question=kind==='region'
             ? 'W jakim regionie leży <span style="color:#3498db">'+placeName+'</span>?'
             : 'W jakim województwie leży <span style="color:#3498db">'+placeName+'</span>?';
-        quizCustomOptions(question,opts,answer,'<div><b>'+placeName+'</b> · '+answer+'</div>',[target.place]);
+        quizCustomOptions(question,opts,answer,'<div><b>'+placeName+'</b> · '+answer+'</div>',[target.place],kind==='region'?opts.map(x=>x.value):[]);
         showQuizPlacesOnMap([target.place],true);
         return;
     }
@@ -1025,7 +1126,7 @@ async function nextQuizQuestion(){
         const areaLabel=kind==='voivodeship-presence'?quizVoivodeshipLocative(area):area;
         quizQuestion.innerHTML='<strong>Czy kiedykolwiek byliście w '+label+' <span style="color:#3498db">'+areaLabel+'</span>?</strong>';
         const areaPlaces=dated.filter(p=>parseCoordsMulti(p.coords).some(point=>getArea(point)===area));
-        [{value:'yes',label:'Tak'},{value:'no',label:'Nie'}].forEach(x=>{const b=document.createElement('div');b.className='quiz-option';b.style.textAlign='center';b.textContent=x.label;b.addEventListener('click',()=>finishAnswer((x.value==='yes')===yes,yes?'Tak — ten obszar występuje w zapisach wizyt.':'Nie — nie ma go w zapisach odwiedzonych miejsc.','<div>'+area+'</div>',yes?areaPlaces:[]));quizOptions.appendChild(b);});
+        [{value:'yes',label:'Tak'},{value:'no',label:'Nie'}].forEach(x=>{const b=document.createElement('div');b.className='quiz-option';b.style.textAlign='center';b.textContent=x.label;b.addEventListener('click',()=>finishAnswer((x.value==='yes')===yes,yes?'Tak — ten obszar występuje w zapisach wizyt.':'Nie — nie ma go w zapisach odwiedzonych miejsc.','<div>'+area+'</div>',yes?areaPlaces:[],kind==='region-presence'?[area]:[]));quizOptions.appendChild(b);});
         return;
     }
     if(kind==='voivodeship-return'){
@@ -1186,10 +1287,11 @@ function quizAlbumLinks(places){
     if(!albums.length)return '';
     return albums.map((a,i)=>'<a href="'+a.url+'" target="_blank" rel="noopener noreferrer" class="btn btn-album"><i class="fas fa-images"></i> '+(i===0?'Zobacz zdjęcia z tej wycieczki':('Album '+(i+1)))+'</a>').join('');
 }
-function finishAnswer(isCorrect, feedbackText, detailsHTML, placesToShow) {
+function finishAnswer(isCorrect, feedbackText, detailsHTML, placesToShow, regionsToShow=[]) {
     if(isCorrect) quizScore++;
     quizOverlay.classList.remove('visible');
     showQuizPlacesOnMap(placesToShow, true);
+    showQuizAnswerRegions(regionsToShow);
 
     const infoContent = document.getElementById('info-content');
     infoContent.innerHTML = `
