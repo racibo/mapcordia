@@ -319,11 +319,55 @@ async function fetchGoogleSheetsData() {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const csv = await res.text();
 
-        const rows = csv.split('\n').map(row => {
-            const m = row.match(/(".*?"|[^",\s]+)(?=\s*,|\s*$)/g);
-            if (!m) return [];
-            return m.map(v => v.startsWith('"') && v.endsWith('"') ? v.slice(1,-1).replace(/""/g,'"') : v);
-        });
+        // Parser CSV zachowujący puste komórki, cudzysłowy i przecinki w polach.
+        // Obsługuje również zakończenia linii LF/CRLF oraz wielowierszowe pola.
+        function parseCSV(text) {
+            const result = [];
+            let row = [];
+            let field = '';
+            let inQuotes = false;
+
+            for (let i = 0; i < text.length; i++) {
+                const char = text[i];
+
+                if (inQuotes) {
+                    if (char === '"') {
+                        if (text[i + 1] === '"') {
+                            field += '"';
+                            i++;
+                        } else {
+                            inQuotes = false;
+                        }
+                    } else {
+                        field += char;
+                    }
+                    continue;
+                }
+
+                if (char === '"' && field.length === 0) {
+                    inQuotes = true;
+                } else if (char === ',') {
+                    row.push(field);
+                    field = '';
+                } else if (char === '\n' || char === '\r') {
+                    if (char === '\r' && text[i + 1] === '\n') i++;
+                    row.push(field);
+                    if (row.some(value => value.trim() !== '')) result.push(row);
+                    row = [];
+                    field = '';
+                } else {
+                    field += char;
+                }
+            }
+
+            if (field.length > 0 || row.length > 0) {
+                row.push(field);
+                if (row.some(value => value.trim() !== '')) result.push(row);
+            }
+            return result;
+        }
+
+        const rows = parseCSV(csv);
 
         const h = rows[0].map(c => c ? c.toLowerCase().trim() : '');
         const idx = {
@@ -407,7 +451,8 @@ async function fetchGoogleSheetsData() {
             event: g.event
         }));
 
-        return finalPlaces.filter(p=>p.name&&p.coords&&p.date);
+        // Brak daty nie może usuwać miejsca z mapy.
+        return finalPlaces.filter(p => p.name && p.coords);
     } catch(e) { console.error("Błąd pobierania:",e); return []; }
 }
 
@@ -523,7 +568,9 @@ function applyFilters() {
 
 function setupFilters(places) {
     // Generowanie lat
-    const years = [...new Set(places.map(p => new Date(p.date).getFullYear().toString()))].sort((a,b)=>b-a);
+    const years = [...new Set(places
+        .filter(p => p.date && !Number.isNaN(new Date(p.date).getTime()))
+        .map(p => new Date(p.date).getFullYear().toString()))].sort((a,b)=>b-a);
     const yearContainer = document.getElementById('year-container');
     
     years.forEach(year => {
