@@ -110,7 +110,15 @@
         .stats-bar { height:8px; border-radius:10px; background:#17232e; overflow:hidden; }
         .stats-bar-fill { display:block; height:100%; width:var(--bar-width); border-radius:10px; background:linear-gradient(90deg,#3498db,#2ecc71); animation:statsBarGrow .9s ease-out both; }
         @keyframes statsBarGrow { from { width:0; } to { width:var(--bar-width); } }
-        .stats-note { color:#bdc3c7; font-size:11px; margin-top:8px; }
+        .stats-note { color:#bdc3c7; font-size:11px; margin-top:8px; line-height:1.45; }
+        .stats-map-count { background:transparent; border:0; }
+        .stats-map-count span { display:block; min-width:25px; padding:3px 5px; border:1px solid #fff; border-radius:12px; background:#17212b; color:#fff; font-size:12px; font-weight:800; text-align:center; box-shadow:0 1px 5px rgba(0,0,0,.7); }
+        .stats-year-row { display:grid; grid-template-columns:48px minmax(180px,1fr) 100px; gap:10px; align-items:center; padding:6px 0; border-bottom:1px solid #40566b; font-size:11px; }
+        .stats-year-bars { display:grid; gap:4px; }
+        .stats-year-line { display:grid; grid-template-columns:75px minmax(30px,1fr) 24px; gap:6px; align-items:center; }
+        .stats-year-line i { display:block; height:8px; width:var(--bar-width); min-width:2px; background:#3498db; border-radius:8px; }
+        .stats-year-line:nth-child(2) i { background:#e67e22; }
+        .stats-year-row small { color:#bdc3c7; text-align:right; }
         @media (max-width:768px) { #quiz-next-map { top:58%; padding:13px 20px; font-size:15px; } #stats-panel { max-height:42vh; padding:10px; } .stats-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .stats-rank { grid-template-columns:minmax(75px,1fr) minmax(45px,1.3fr) 22px; gap:6px; } }
         #info-panel h3 { margin:0 0 4px; color:#ecf0f1; font-size:15px; }
 
@@ -1600,68 +1608,143 @@ function statsRankHTML(title,entries){
         return '<div class="stats-rank"><span class="stats-rank-name" title="'+statsEscape(entry.name)+'">'+statsEscape(entry.name)+'</span><span class="stats-bar"><span class="stats-bar-fill" style="--bar-width:'+width+'%"></span></span><b>'+entry.count+'</b></div>';
     }).join('');
 }
+let statsMapLayers=[];
+function clearStatsMap(){statsMapLayers.forEach(layer=>{if(map.hasLayer(layer))map.removeLayer(layer);});statsMapLayers=[];}
+function statsFeatureName(feature,mode){return mode==='voivodeships'?quizVoivodeshipName(feature):mode==='countries'?quizCountryFeatureName(feature):mode==='macroregions'?quizMacroregionName(feature):'';}
+function statsRecordsForYear(year){return allPlaces.filter(place=>year==='all'||getPlaceDates(place).some(value=>getDateYear(value)===year));}
+function statsAreaCounts(records,mode){
+ const counts=new Map();
+ records.forEach(place=>{
+  const found=new Set();
+  parseCoordsMulti(place.coords||'').forEach(point=>{
+   const area=mode==='voivodeships'?quizVoivodeshipAt(point):mode==='countries'?quizCountryAt(point):quizMacroregionAt(point);
+   if(area&&(mode!=='countries'||area!=='Polska'))found.add(area);
+  });
+  found.forEach(area=>counts.set(area,(counts.get(area)||0)+1));
+ });
+ return counts;
+}
+function statsDrawMap(mode,year){
+ clearStatsMap();
+ const counts=statsAreaCounts(statsRecordsForYear(year),mode);
+ const features=mode==='voivodeships'?quizVoivodeships:mode==='countries'?quizCountries:quizMacroregions;
+ const max=Math.max(1,...counts.values()),layers=[];
+ (features||[]).forEach(feature=>{
+  const name=statsFeatureName(feature,mode);
+  if(!name||(mode==='countries'&&name==='Polska'))return;
+  const count=counts.get(name)||0;
+  const layer=L.geoJSON(feature,{style:{color:'#17212b',weight:1.8,opacity:.98,fillColor:count?'#e67e22':'#7f8c8d',fillOpacity:count ? .12+.58*(count/max) : .035}}).addTo(map);
+  if(count){
+   const center=layer.getBounds().getCenter();
+   const label=L.marker(center,{interactive:false,icon:L.divIcon({className:'stats-map-count',html:'<span>'+count+'</span>',iconSize:[34,24],iconAnchor:[17,12]})}).addTo(map);
+   statsMapLayers.push(label);
+   layer.bindTooltip('<b>'+statsEscape(name)+'</b><br>Wpisy wizyt: '+count,{sticky:true});
+  }else layer.bindTooltip('<b>'+statsEscape(name)+'</b><br>Brak zapisanych wizyt',{sticky:true});
+  layers.push(layer);statsMapLayers.push(layer);
+ });
+ if(layers.length){
+  const bounds=L.featureGroup(layers).getBounds();
+  if(bounds.isValid())map.fitBounds(bounds,{padding:[35,35],maxZoom:mode==='countries'?4:6});
+ }
+ return counts;
+}
+function statsYearTagRows(){
+ const data=new Map();
+ allPlaces.forEach(place=>{
+  [...new Set(getPlaceDates(place).map(getDateYear).filter(Boolean))].forEach(year=>{
+   if(!data.has(year))data.set(year,{vacation:0,other:0,total:0});
+   const row=data.get(year),tags=getPlaceEvents(place).map(tag=>tag.toLocaleLowerCase('pl-PL'));
+   row.total++;
+   if(tags.some(tag=>tag.includes('wakacje')))row.vacation++;
+   if(tags.some(tag=>!tag.includes('wakacje')))row.other++;
+  });
+ });
+ return [...data.entries()].sort((a,b)=>Number(a[0])-Number(b[0]));
+}
 async function renderTravelStats(){
-    const panel=document.getElementById('stats-panel');
-    panel.innerHTML='<div class="loader"><i class="fas fa-spinner fa-spin"></i> Obliczanie statystyk podróży…</div>';
-    await loadQuizGeography();
-    const albumMap=new Map(),countrySet=new Set(),regionCounts=new Map(),voivodeshipCounts=new Map();
-    const visitedRegions=new Set(),visitedVoivodeships=new Set();
-    allPlaces.forEach(place=>{
-        const countries=new Set(),regions=new Set(),voivodeships=new Set();
-        parseCoordsMulti(place.coords||'').forEach(point=>{
-            const country=quizCountryAt(point);if(country)countries.add(country);
-            quizRegionNamesAt(point).forEach(region=>regions.add(region));
-            const voivodeship=quizVoivodeshipAt(point);if(voivodeship)voivodeships.add(voivodeship);
-        });
-        countries.forEach(country=>countrySet.add(country));
-        regions.forEach(region=>{visitedRegions.add(region);regionCounts.set(region,(regionCounts.get(region)||0)+1);});
-        voivodeships.forEach(voivodeship=>{visitedVoivodeships.add(voivodeship);voivodeshipCounts.set(voivodeship,(voivodeshipCounts.get(voivodeship)||0)+1);});
-        (place.albums||[]).forEach(album=>{
-            if(!album||!album.url)return;
-            if(!albumMap.has(album.url))albumMap.set(album.url,{countries:new Set(),label:album.label||place.displayName||place.name});
-            countries.forEach(country=>albumMap.get(album.url).countries.add(country));
-        });
-    });
-    const albumTypes={poland:0,foreign:0,mixed:0,unknown:0};
-    albumMap.forEach(album=>{
-        const hasPoland=album.countries.has('Polska');
-        const hasForeign=[...album.countries].some(country=>country!=='Polska');
-        if(hasPoland&&hasForeign)albumTypes.mixed++;
-        else if(hasForeign)albumTypes.foreign++;
-        else if(hasPoland)albumTypes.poland++;
-        else albumTypes.unknown++;
-    });
-    const classified=albumTypes.poland+albumTypes.foreign+albumTypes.mixed;
-    const percent=value=>classified?Math.round(value/classified*100):0;
-    const ranked=map=>[...map.entries()].map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name,'pl'));
-    const foreignPct=percent(albumTypes.foreign),polandPct=percent(albumTypes.poland),mixedPct=percent(albumTypes.mixed);
-    panel.innerHTML=`
-        <div class="stats-grid">
-            <div class="stats-card"><div class="stats-value">${albumMap.size}</div><div class="stats-label">unikalnych albumów ze zdjęciami</div></div>
-            <div class="stats-card"><div class="stats-value">${countrySet.size}</div><div class="stats-label">odwiedzonych krajów</div></div>
-            <div class="stats-card"><div class="stats-value">${visitedRegions.size}</div><div class="stats-label">odwiedzonych regionów</div></div>
-            <div class="stats-card"><div class="stats-value">${visitedVoivodeships.size}/16</div><div class="stats-label">odwiedzonych województw</div></div>
-        </div>
-        <h3 class="stats-section-title">Albumy z podróży</h3>
-        <div class="stats-grid">
-            <div class="stats-card"><div class="stats-value">${foreignPct}%</div><div class="stats-label">zagranica · ${albumTypes.foreign} albumów</div><div class="stats-bar"><span class="stats-bar-fill" style="--bar-width:${foreignPct}%"></span></div></div>
-            <div class="stats-card"><div class="stats-value">${polandPct}%</div><div class="stats-label">Polska · ${albumTypes.poland} albumów</div><div class="stats-bar"><span class="stats-bar-fill" style="--bar-width:${polandPct}%"></span></div></div>
-            <div class="stats-card"><div class="stats-value">${mixedPct}%</div><div class="stats-label">albumy mieszane · ${albumTypes.mixed}</div><div class="stats-bar"><span class="stats-bar-fill" style="--bar-width:${mixedPct}%"></span></div></div>
-        </div>
-        <div class="stats-note">Procenty liczone są z albumów, których lokalizację da się ustalić na podstawie GPS. Albumy bez rozpoznanego kraju: ${albumTypes.unknown}.</div>
-        <div class="stats-grid">
-            <div class="stats-card">${statsRankHTML('Najczęściej odwiedzane regiony',ranked(regionCounts))}</div>
-            <div class="stats-card">${statsRankHTML('Najczęściej odwiedzane województwa',ranked(voivodeshipCounts))}</div>
-        </div>
-        <div class="stats-note">Częstotliwość oznacza liczbę osobnych wpisów w arkuszu, które zawierają współrzędne danego obszaru. Statystyki obejmują całą bazę, niezależnie od aktualnych filtrów mapy.</div>
-    `;
+ const panel=document.getElementById('stats-panel');
+ clearStatsMap();
+ panel.innerHTML='<div class="loader"><i class="fas fa-spinner fa-spin"></i> Obliczanie statystyk podróży…</div>';
+ await loadQuizGeography();
+ const albumMap=new Map(),foreignCountries=new Set();
+ const voivodeshipCounts=statsAreaCounts(allPlaces,'voivodeships');
+ const macroregionCounts=statsAreaCounts(allPlaces,'macroregions');
+ const regionCounts=new Map();
+ allPlaces.forEach(place=>{
+  const countriesForAlbum=new Set(),regions=new Set();
+  parseCoordsMulti(place.coords||'').forEach(point=>{
+   const country=quizCountryAt(point);
+   if(country){countriesForAlbum.add(country);if(country!=='Polska')foreignCountries.add(country);}
+   const region=quizRegionAt(point);
+   if(region)regions.add(region);
+  });
+  regions.forEach(region=>regionCounts.set(region,(regionCounts.get(region)||0)+1));
+  (place.albums||[]).forEach(album=>{
+   if(!album||!album.url)return;
+   if(!albumMap.has(album.url))albumMap.set(album.url,{countries:new Set(),label:album.label||place.displayName||place.name});
+   countriesForAlbum.forEach(country=>albumMap.get(album.url).countries.add(country));
+  });
+ });
+ const albumTypes={poland:0,foreign:0,mixed:0,unknown:0};
+ albumMap.forEach(album=>{
+  const hasPoland=album.countries.has('Polska'),hasForeign=[...album.countries].some(country=>country!=='Polska');
+  if(hasPoland&&hasForeign)albumTypes.mixed++;
+  else if(hasForeign)albumTypes.foreign++;
+  else if(hasPoland)albumTypes.poland++;
+  else albumTypes.unknown++;
+ });
+ const classified=albumTypes.poland+albumTypes.foreign+albumTypes.mixed;
+ const percent=value=>classified?Math.round(value/classified*100):0;
+ const years=[...new Set(allPlaces.flatMap(place=>getPlaceDates(place).map(getDateYear).filter(Boolean)))].sort((a,b)=>Number(a)-Number(b));
+ const earliestYear=years[0]||'—',latestYear=years[years.length-1]||'—';
+ const ranked=map=>[...map.entries()].map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name,'pl'));
+ const foreignPct=percent(albumTypes.foreign),polandPct=percent(albumTypes.poland),mixedPct=percent(albumTypes.mixed);
+ const yearOptions=['<option value="all">Cały okres</option>',...years.map(year=>'<option value="'+year+'">'+year+'</option>')].join('');
+ const annualRows=statsYearTagRows(),maxAnnual=Math.max(1,...annualRows.flatMap(([,v])=>[v.vacation,v.other]));
+ panel.innerHTML=`
+ <div class="stats-grid">
+  <div class="stats-card"><div class="stats-value">${albumMap.size}</div><div class="stats-label">unikalnych albumów ze zdjęciami</div></div>
+  <div class="stats-card"><div class="stats-value">${foreignCountries.size}</div><div class="stats-label">odwiedzonych krajów poza Polską</div></div>
+  <div class="stats-card"><div class="stats-value">${regionCounts.size}</div><div class="stats-label">odwiedzonych regionów z arkusza</div></div>
+  <div class="stats-card"><div class="stats-value">${[...voivodeshipCounts.values()].filter(Boolean).length}/16</div><div class="stats-label">odwiedzonych województw</div></div>
+ </div>
+ <h3 class="stats-section-title">Mapa częstotliwości odwiedzin</h3>
+ <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+  <label for="stats-map-mode" style="font-size:12px">Obszar:</label>
+  <select id="stats-map-mode" class="menu-select">
+   <option value="voivodeships">Województwa Polski</option>
+   <option value="countries">Kraje poza Polską</option>
+   <option value="macroregions">Makroregiony przyrodnicze</option>
+  </select>
+  <label for="stats-map-year" style="font-size:12px">Rok:</label>
+  <select id="stats-map-year" class="menu-select">${yearOptions}</select>
+ </div>
+ <div class="stats-note">Liczba i intensywność koloru oznaczają liczbę wierszy (zapisów wizyt) z co najmniej jednym punktem GPS w danym obszarze. Jeden wiersz liczy się najwyżej raz na obszar, nawet jeśli ma kilka współrzędnych. To nie jest automatycznie liczba noclegów ani albumów — tylko liczba zapisów w arkuszu. Jeśli jeden wiersz odpowiada jednemu noclegowi, wynik można tak interpretować. Zakres dat: ${earliestYear}–${latestYear}; „Cały okres” obejmuje także wpisy bez daty.</div>
+ <h3 class="stats-section-title">Albumy fotograficzne</h3>
+ <div class="stats-grid">
+  <div class="stats-card"><div class="stats-value">${foreignPct}%</div><div class="stats-label">zagranica · ${albumTypes.foreign} albumów</div><div class="stats-bar"><span class="stats-bar-fill" style="--bar-width:${foreignPct}%"></span></div></div>
+  <div class="stats-card"><div class="stats-value">${polandPct}%</div><div class="stats-label">Polska · ${albumTypes.poland} albumów</div><div class="stats-bar"><span class="stats-bar-fill" style="--bar-width:${polandPct}%"></span></div></div>
+  <div class="stats-card"><div class="stats-value">${mixedPct}%</div><div class="stats-label">mieszane · ${albumTypes.mixed} albumów</div><div class="stats-bar"><span class="stats-bar-fill" style="--bar-width:${mixedPct}%"></span></div></div>
+ </div>
+ <div class="stats-note">Jednostką jest unikalny URL albumu, a nie wpis wizyty. Klasyfikacja na podstawie krajów rozpoznanych z GPS wpisów powiązanych z albumem. Albumy bez kraju: ${albumTypes.unknown}. Procenty dotyczą ${classified} sklasyfikowanych albumów.</div>
+ <div class="stats-grid">
+  <div class="stats-card">${statsRankHTML('Regiony z arkusza – liczba wpisów wizyt',ranked(regionCounts))}</div>
+  <div class="stats-card">${statsRankHTML('Makroregiony przyrodnicze – liczba wpisów wizyt',ranked(macroregionCounts))}</div>
+ </div>
+ <h3 class="stats-section-title">Porównanie lat i tagów</h3>
+ <div class="stats-note">„Wakacje” = wpis z tagiem zawierającym słowo „wakacje”. „Inne tagi” = wpis z co najmniej jednym innym tagiem. Wpis z kilkoma tagami może trafić do obu grup; to częstość oznaczeń, a nie liczba rozłącznych wyjazdów.</div>
+ <div id="stats-year-tags">${annualRows.map(([year,value])=>'<div class="stats-year-row"><b>'+year+'</b><div class="stats-year-bars"><div class="stats-year-line"><span>Wakacje</span><i style="--bar-width:'+value.vacation/maxAnnual*100+'%"></i><b>'+value.vacation+'</b></div><div class="stats-year-line"><span>Inne tagi</span><i style="--bar-width:'+value.other/maxAnnual*100+'%"></i><b>'+value.other+'</b></div></div><small>'+value.total+' wpisów łącznie</small></div>').join('')||'<div class="stats-note">Brak datowanych wpisów.</div>'}</div>
+ `;
+ const modeSelect=document.getElementById('stats-map-mode'),yearSelect=document.getElementById('stats-map-year');
+ const updateMap=()=>statsDrawMap(modeSelect.value,yearSelect.value);
+ modeSelect.addEventListener('change',updateMap);yearSelect.addEventListener('change',updateMap);updateMap();
 }
 document.getElementById('stats-btn').addEventListener('click',async()=>{
     const panel=document.getElementById('stats-panel');
     const visible=!panel.classList.contains('visible');
     panel.classList.toggle('visible',visible);
     document.getElementById('stats-btn').classList.toggle('active',visible);
-    if(visible)await renderTravelStats();
+    if(visible)await renderTravelStats();else clearStatsMap();
 });
 const quizSettingsPanel=document.getElementById('quiz-settings-panel');
 const quizDateShareInput=document.getElementById('quiz-date-share');
