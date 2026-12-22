@@ -1715,7 +1715,6 @@ function statsAreaCounts(records,mode){
  // Państwa liczymy wyłącznie na podstawie zapisanych punktów GPS.
  // areaPolygons/otoczki wizyt nigdy nie uczestniczą w przypisaniu kraju.
  const counts=new Map();
- const counts=new Map();
  records.forEach(place=>{
   const found=new Set();
   parseCoordsMulti(place.coords||'').forEach(point=>{
