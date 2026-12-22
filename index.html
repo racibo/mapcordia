@@ -942,6 +942,7 @@ function quizRegionAliases(raw){
 }
 function quizPointInRing(point,ring){let inside=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const a=ring[i],b=ring[j];if(((a[1]>point[1])!==(b[1]>point[1]))&&(point[0]<(b[0]-a[0])*(point[1]-a[1])/(b[1]-a[1])+a[0]))inside=!inside;}return inside;}
 function quizPointInGeometry(point,g){if(!g)return false;const ps=g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[];return ps.some(p=>quizPointInRing(point,p[0])&&!p.slice(1).some(h=>quizPointInRing(point,h)));}
+function quizPointInGeometryOrNear(point,g,toleranceMeters=220){if(quizPointInGeometry(point,g))return true;const polygons=g&&g.type==='Polygon'?[g.coordinates]:g&&g.type==='MultiPolygon'?g.coordinates:[];return polygons.some(poly=>Array.isArray(poly[0])&&quizDistanceToRingMeters(point,poly[0])<=toleranceMeters);}
 function quizDistanceToRingMeters(point,ring){const sx=111320*Math.cos(point[1]*Math.PI/180),sy=111320;let min=Infinity;for(let i=0;i<ring.length;i++){const a=ring[i],b=ring[(i+1)%ring.length],ax=(a[0]-point[0])*sx,ay=(a[1]-point[1])*sy,bx=(b[0]-point[0])*sx,by=(b[1]-point[1])*sy,dx=bx-ax,dy=by-ay,d=dx*dx+dy*dy,t=d?Math.max(0,Math.min(1,-(ax*dx+ay*dy)/d)):0;min=Math.min(min,Math.hypot(ax+t*dx,ay+t*dy));}return min;}
 const QUIZ_COUNTRY_NAMES={
 'Poland':'Polska','Lithuania':'Litwa','Russia':'Rosja','Germany':'Niemcy','Hungary':'Węgry','Portugal':'Portugalia',
@@ -979,8 +980,11 @@ const QUIZ_COUNTRY_NAMES={
 'North Cyprus':'Cypr Północny','Vatican':'Watykan','Holy See':'Watykan','Andorra':'Andora',
 'Monaco':'Monako','San Marino':'San Marino','Liechtenstein':'Liechtenstein'
 };
-function quizCountryAt(p){const point=[p.lng,p.lat],f=quizCountries.find(x=>quizPointInGeometry(point,x.geometry));if(!f)return '';const polys=f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates||[];let d=Infinity;polys.forEach(poly=>(poly||[]).forEach(r=>d=Math.min(d,quizDistanceToRingMeters(point,r))));if(d<5000)return '';const raw=f.properties.ADMIN||f.properties.NAME||'';return QUIZ_COUNTRY_NAMES[raw]||raw;}
-function quizVoivodeshipAt(p){const f=quizVoivodeships.find(x=>quizPointInGeometry([p.lng,p.lat],x.geometry));return f?(f.properties.nazwaJednostki||f.properties.NAZWA||f.properties.nazwa||''):'';}
+function quizCountryAt(p){const point=[p.lng,p.lat],f=quizCountries.find(x=>quizPointInGeometryOrNear(point,x.geometry,250));if(!f)return '';const raw=f.properties.ADMIN||f.properties.NAME||f.properties.NAME_EN||f.properties.SOVEREIGNT||'';return QUIZ_COUNTRY_NAMES[raw]||raw;}
+function quizVoivodeshipNameAtFeature(f){return f?(f.properties.nazwaJednostki||f.properties.NAZWA||f.properties.nazwa||''):'';}
+function quizVoivodeshipAt(p){return quizVoivodeshipsAt(p)[0]||'';}
+function quizVoivodeshipsAt(p){const point=[p.lng,p.lat];return [...new Set(quizVoivodeships.filter(f=>quizPointInGeometryOrNear(point,f.geometry,220)).map(quizVoivodeshipNameAtFeature).filter(Boolean))];}
+function quizMacroregionsAt(p){const point=[p.lng,p.lat];return [...new Set(quizMacroregions.filter(f=>quizPointInGeometryOrNear(point,f.geometry,220)).map(quizMacroregionName).filter(Boolean))];}
 function quizParseCSV(t){const out=[];let row=[],v='',q=false;for(let i=0;i<t.length;i++){const c=t[i];if(q){if(c==='"'&&t[i+1]==='"'){v+='"';i++;}else if(c==='"')q=false;else v+=c;}else if(c==='"'&&!v)q=true;else if(c===','){row.push(v);v='';}else if(c==='\n'||c==='\r'){if(c==='\r'&&t[i+1]==='\n')i++;row.push(v);if(row.some(x=>x.trim()))out.push(row);row=[];v='';}else v+=c;}if(v||row.length){row.push(v);if(row.some(x=>x.trim()))out.push(row);}return out;}
 async function quizFetchFeatures(url){const r=await fetch(url);if(!r.ok)throw Error('HTTP '+r.status);const j=await r.json();return j.features||[];}
 async function loadQuizMacroregions(){
@@ -1152,18 +1156,16 @@ function quizMacroregionName(feature){
     const properties=feature&&feature.properties||feature&&feature.attributes||{};
     return String(properties.MAKROREGION||properties.makroregion||'').trim();
 }
-function quizMacroregionAt(point){
-    const feature=quizMacroregions.find(item=>quizPointInGeometry([point.lng,point.lat],item.geometry));
-    return feature?quizMacroregionName(feature):'';
-}
+function quizMacroregionAt(point){return quizMacroregionsAt(point)[0]||'';}
 function quizVoivodeshipName(f){const p=f&&f.properties||{};return p.nazwaJednostki||p.NAZWA||p.nazwa||'';}
 function quizCountryFeatureName(f){const p=f&&f.properties||{},raw=p.ADMIN||p.NAME||'';return QUIZ_COUNTRY_NAMES[raw]||raw;}
-function showQuizGeometries(features,names,getName){const wanted=new Set((names||[]).map(x=>String(x).toLocaleLowerCase('pl-PL')));(features||[]).filter(f=>wanted.has(String(getName(f)||'').toLocaleLowerCase('pl-PL'))).forEach(f=>{const c=quizRegionColor(getName(f)),layer=L.geoJSON(f,{style:{color:'#17212b',weight:4,opacity:1,lineCap:'round',lineJoin:'round',fillColor:c,fillOpacity:.16}}).addTo(map);quizHighlights.push(layer);});const layers=quizHighlights.filter(x=>x.getBounds&&x.getBounds().isValid());if(layers.length)map.fitBounds(L.featureGroup(layers).getBounds(),{padding:[35,35],maxZoom:7});}
+function showQuizGeometries(features,names,getName){const wanted=new Set((names||[]).map(x=>String(x).toLocaleLowerCase('pl-PL')));(features||[]).filter(f=>wanted.has(String(getName(f)||'').toLocaleLowerCase('pl-PL'))).forEach(f=>{const c=quizRegionColor(getName(f)),layer=L.geoJSON(f,{style:{color:'#7b8794',weight:2,opacity:.86,lineCap:'round',lineJoin:'round',fillColor:c,fillOpacity:.13}}).addTo(map);quizHighlights.push(layer);});const layers=quizHighlights.filter(x=>x.getBounds&&x.getBounds().isValid());if(layers.length)map.fitBounds(L.featureGroup(layers).getBounds(),{padding:[35,35],maxZoom:7});}
 function showQuizAnswerVoivodeships(names){showQuizGeometries(quizVoivodeships,names,quizVoivodeshipName);}
 function showQuizAnswerMacroregions(names){showQuizGeometries(quizMacroregions,names,quizMacroregionName);}
 function showQuizAnswerCountries(names){showQuizGeometries(quizCountries,names,quizCountryFeatureName);}
 function quizVoivodeshipLocative(area){const forms={'dolnośląskie':'dolnośląskim','kujawsko-pomorskie':'kujawsko-pomorskim','lubelskie':'lubelskim','lubuskie':'lubuskim','łódzkie':'łódzkim','małopolskie':'małopolskim','mazowieckie':'mazowieckim','opolskie':'opolskim','podkarpackie':'podkarpackim','podlaskie':'podlaskim','pomorskie':'pomorskim','śląskie':'śląskim','świętokrzyskie':'świętokrzyskim','warmińsko-mazurskie':'warmińsko-mazurskim','wielkopolskie':'wielkopolskim','zachodniopomorskie':'zachodniopomorskim'};return forms[String(area||'').toLocaleLowerCase('pl-PL')]||area;}
 function quizAreaForPlace(place,getArea){const found=parseCoordsMulti(place.coords).map(getArea).filter(Boolean);if(!found.length)return '';const counts=new Map();found.forEach(x=>counts.set(x,(counts.get(x)||0)+1));return [...counts.entries()].sort((a,b)=>b[1]-a[1])[0][0];}
+function quizAreasForPlace(place,getAreas){return [...new Set(parseCoordsMulti(place.coords||'').flatMap(point=>{const areas=getAreas(point);return Array.isArray(areas)?areas:areas?[areas]:[];}))];}
 function quizYearForTrip(trip){return trip&&trip.visits&&trip.visits.length?getDateYear(trip.visits[0].place.date):'';}
 function quizTripDateLabel(trip){const raw=String(trip&&trip.visits&&trip.visits[0]&&trip.visits[0].place.date||'').trim();if(/^\d{4}$/.test(raw))return raw;return trip&&trip.startDate?new Date(trip.startDate).toLocaleDateString('pl-PL'):'';}
 function quizTripCountries(trip){return (trip.countries||[]).map(c=>c).join(', ');}
@@ -1220,7 +1222,7 @@ function showQuizPlacesOnMap(places, showDetails = false){
 function quizPlacesInArea(getArea,area){
     const groups=new Map();
     allPlaces.forEach(place=>{
-        const points=parseCoordsMulti(place.coords||'').filter(point=>getArea(point)===area);
+        const points=parseCoordsMulti(place.coords||'').filter(point=>{const found=getArea(point);return Array.isArray(found)?found.includes(area):found===area;});
         if(!points.length)return;
         const key=place.name||place.displayName||String(place.recordId);
         if(!groups.has(key))groups.set(key,{...place,coords:'',albums:[],_points:[],date:place.date||''});
@@ -1303,8 +1305,8 @@ async function nextQuizQuestion(){
         if(!allAreas.length){quizTotal--;return nextClassicQuizQuestion();}
         const area=allAreas[Math.floor(Math.random()*allAreas.length)];
         const areaPlaces=kind==='region-presence'
-            ? quizPlacesInArea(point=>quizRegionNamesAt(point).includes(area)?area:'',area)
-            : quizPlacesInArea(quizVoivodeshipAt,area);
+            ? quizPlacesInArea(quizRegionNamesAt,area)
+            : quizPlacesInArea(quizVoivodeshipsAt,area);
         const yes=areaPlaces.length>0;
         const aliases=kind==='region-presence'?quizRegionAliasesForName(area):[];
         const question=kind==='region-presence'
@@ -1332,7 +1334,7 @@ async function nextQuizQuestion(){
         const allAreas=[...new Set(quizMacroregions.map(quizMacroregionName).filter(Boolean))];
         if(!allAreas.length){quizTotal--;return nextClassicQuizQuestion();}
         const area=allAreas[Math.floor(Math.random()*allAreas.length)];
-        const areaPlaces=quizPlacesInArea(quizMacroregionAt,area);
+        const areaPlaces=quizPlacesInArea(quizMacroregionsAt,area);
         const yes=areaPlaces.length>0;
         quizQuestion.innerHTML='<strong>Czy kiedykolwiek byliście w makroregionie przyrodniczym <span style="color:#3498db">'+area+'</span>?</strong>';
         [{value:'yes',label:'Tak'},{value:'no',label:'Nie'}].forEach(option=>{
@@ -1351,7 +1353,7 @@ async function nextQuizQuestion(){
         return;
     }
     if(kind==='voivodeship-return'){
-        const located=dated.map(place=>({place,area:quizAreaForPlace(place,quizVoivodeshipAt)})).filter(x=>x.area);
+        const located=dated.flatMap(place=>quizAreasForPlace(place,quizVoivodeshipsAt).map(area=>({place,area})));
         if(!located.length){quizTotal--;return nextClassicQuizQuestion();}
         // Losujemy dowolną wizytę, aby możliwe były zarówno odpowiedzi „Tak”, jak i „Nie”.
         const target=located[Math.floor(Math.random()*located.length)];
@@ -1622,8 +1624,8 @@ function statsAreaCounts(records,mode){
  records.forEach(place=>{
   const found=new Set();
   parseCoordsMulti(place.coords||'').forEach(point=>{
-   const area=mode==='voivodeships'?quizVoivodeshipAt(point):mode==='countries'?quizCountryAt(point):quizMacroregionAt(point);
-   if(area&&(mode!=='countries'||area!=='Polska'))found.add(area);
+   const areas=mode==='voivodeships'?quizVoivodeshipsAt(point):mode==='countries'?[quizCountryAt(point)]:quizMacroregionsAt(point);
+   areas.filter(area=>area&&(mode!=='countries'||area!=='Polska')).forEach(area=>found.add(area));
   });
   found.forEach(area=>counts.set(area,(counts.get(area)||0)+1));
  });
@@ -1632,13 +1634,13 @@ function statsAreaCounts(records,mode){
 function statsDrawMap(mode,year){
  clearStatsMap();
  const counts=statsAreaCounts(statsRecordsForYear(year),mode);
- const features=mode==='voivodeships'?quizVoivodeships:mode==='countries'?quizCountries:quizMacroregions;
+ const features=mode==='voivodeships'?quizVoivodeships:mode==='countries'?quizCountries.filter(feature=>counts.has(statsFeatureName(feature,mode))):quizMacroregions;
  const max=Math.max(1,...counts.values()),layers=[];
  (features||[]).forEach(feature=>{
   const name=statsFeatureName(feature,mode);
   if(!name||(mode==='countries'&&name==='Polska'))return;
   const count=counts.get(name)||0;
-  const layer=L.geoJSON(feature,{style:{color:'#17212b',weight:1.8,opacity:.98,fillColor:count?'#e67e22':'#7f8c8d',fillOpacity:count ? .12+.58*(count/max) : .035}}).addTo(map);
+  const layer=L.geoJSON(feature,{style:{color:'#8796a5',weight:1.05,opacity:.72,lineJoin:'round',fillColor:count?'#e6a15b':'#9aa7b2',fillOpacity:count ? .10+.36*(count/max) : .025}}).addTo(map);
   if(count){
    const center=layer.getBounds().getCenter();
    const label=L.marker(center,{interactive:false,icon:L.divIcon({className:'stats-map-count',html:'<span>'+count+'</span>',iconSize:[34,24],iconAnchor:[17,12]})}).addTo(map);
@@ -1649,7 +1651,7 @@ function statsDrawMap(mode,year){
  });
  if(layers.length){
   const bounds=L.featureGroup(layers).getBounds();
-  if(bounds.isValid())map.fitBounds(bounds,{padding:[35,35],maxZoom:mode==='countries'?4:6});
+  if(bounds.isValid())map.fitBounds(bounds,{padding:[35,35],maxZoom:6});
  }
  return counts;
 }
