@@ -1175,7 +1175,7 @@ async function nextQuizQuestion(){
                     ? '<span style="color:#2ecc71;font-weight:bold">Dobrze!</span> Poprawna odpowiedź: <b>'+(yes?'Tak':'Nie')+'</b>.'
                     : '<span style="color:#e74c3c;font-weight:bold">Nie tym razem.</span> Poprawna odpowiedź: <b>'+(yes?'Tak':'Nie')+'</b>.';
                 const details='<div>'+(kind==='region-presence'?'Region: ':'Województwo: ')+'<b>'+area+'</b></div><div>'+(yes?'Znaleziono zapisane miejsca w tym obszarze: <b>'+areaPlaces.length+'</b>.':'W danych nie ma zapisanej wizyty w tym obszarze.')+'</div>';
-                finishAnswer(isCorrect,feedback,details,areaPlaces,kind==='region-presence'?[area]:[],[],kind==='voivodeship-presence'?[area]:[]);
+                finishAnswer(isCorrect,feedback,details,areaPlaces,kind==='region-presence'?[area]:[],kind==='voivodeship-presence'?[area]:[]);
             });
             quizOptions.appendChild(button);
         });
