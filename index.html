@@ -1214,8 +1214,22 @@ function finishAnswer(isCorrect, feedbackText, detailsHTML, placesToShow) {
     document.getElementById('btn-end-q').addEventListener('click', closeQuiz);
 }
 
+function setQuizBaseMapVisible(visible){
+    // W trakcie quizu ukrywamy zwykłe markery i obszary mapy.
+    // Pozostają tylko warstwy dodane przez showQuizPlacesOnMap().
+    markers.forEach(item=>{
+        if(!item.marker)return;
+        if(visible){if(!map.hasLayer(item.marker))item.marker.addTo(map);}
+        else if(map.hasLayer(item.marker))map.removeLayer(item.marker);
+    });
+    areaPolygons.forEach(layer=>{
+        if(visible){if(!map.hasLayer(layer))layer.addTo(map);}
+        else if(map.hasLayer(layer))map.removeLayer(layer);
+    });
+}
 function startQuiz(){
     quizActive=true; quizScore=0; quizTotal=0;
+    setQuizBaseMapVisible(false);
     document.getElementById('quiz-btn').classList.add('active');
     if(currentHighlight) { map.removeLayer(currentHighlight); currentHighlight = null; }
     nextQuizQuestion();
@@ -1226,6 +1240,7 @@ function closeQuiz(){
     quizOverlay.classList.remove('visible');
     document.getElementById('quiz-btn').classList.remove('active');
     clearQuizHighlights();
+    setQuizBaseMapVisible(true);
     
     document.getElementById('info-content').innerHTML = `
         <p>Quiz zakończony z wynikiem <b>${quizScore}/${quizTotal}</b>! Kliknij na marker lub mapę, aby zobaczyć informacje o miejscu.</p>
