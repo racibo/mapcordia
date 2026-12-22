@@ -1359,8 +1359,8 @@ async function nextQuizQuestion(){
             const b=document.createElement('div');b.className='quiz-option';b.style.textAlign='center';b.textContent=a.label;
             b.addEventListener('click',()=>{
                 const answerDetails=yes
-                    ? '<div><b>Prawidłowa odpowiedź: Tak.</b> Późniejsza wizyta: '+later[0].place.date+'.</div><div>Województwo: <b>'+target.area+'</b> · pierwsza wizyta: '+target.place.date+'</div>'
-                    : '<div><b>Prawidłowa odpowiedź: Nie.</b> Nie ma późniejszej wizyty w tym województwie.</div><div>Województwo: <b>'+target.area+'</b> · wizyta: '+target.place.date+'</div>';
+                    ? '<div>Późniejsza wizyta: <b>'+later[0].place.date+'</b>.</div><div>Województwo: <b>'+target.area+'</b> · pierwsza wizyta: '+target.place.date+'</div>'
+                    : '<div>Nie znaleziono późniejszej wizyty w tym województwie.</div><div>Województwo: <b>'+target.area+'</b> · wizyta: '+target.place.date+'</div>';
                 const isCorrect=(a.value==='yes')===yes;
                 const feedback=isCorrect?'<span style="color:#2ecc71;font-weight:bold">Dobrze!</span> Poprawna odpowiedź: <b>'+(yes?'Tak':'Nie')+'</b>.':'<span style="color:#e74c3c;font-weight:bold">Nie tym razem.</span> Poprawna odpowiedź: <b>'+(yes?'Tak':'Nie')+'</b>.';
                 finishAnswer(isCorrect,feedback,answerDetails,[target.place,...laterPlaces],[],[target.area]);
