@@ -84,6 +84,8 @@
             overflow-y:auto; box-shadow:0 -2px 10px rgba(0,0,0,.1);
         }
         .info-content { padding:8px 16px; }
+        .quiz-result-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+        .quiz-result-row .btn { margin:0; }
         #info-panel h3 { margin:0 0 4px; color:#ecf0f1; font-size:15px; }
 
         /* --- QUIZ OVERLAY --- */
@@ -1182,7 +1184,7 @@ function handleYearAnswer(chosenYear, correctYear, targetPlace){
 function quizAlbumLinks(places){
     const albums=[...new Map((places||[]).flatMap(p=>p.albums||[]).filter(a=>a&&a.url).map(a=>[a.url,a])).values()];
     if(!albums.length)return '';
-    return '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">'+albums.map((a,i)=>'<a href="'+a.url+'" target="_blank" rel="noopener noreferrer" class="btn btn-album"><i class="fas fa-images"></i> '+(i===0?'Zobacz zdjęcia z tej wycieczki':('Album '+(i+1)))+'</a>').join('')+'</div>';
+    return albums.map((a,i)=>'<a href="'+a.url+'" target="_blank" rel="noopener noreferrer" class="btn btn-album"><i class="fas fa-images"></i> '+(i===0?'Zobacz zdjęcia z tej wycieczki':('Album '+(i+1)))+'</a>').join('');
 }
 function finishAnswer(isCorrect, feedbackText, detailsHTML, placesToShow) {
     if(isCorrect) quizScore++;
@@ -1191,22 +1193,10 @@ function finishAnswer(isCorrect, feedbackText, detailsHTML, placesToShow) {
 
     const infoContent = document.getElementById('info-content');
     infoContent.innerHTML = `
-        <div style="display:flex; flex-direction:column; gap:6px;">
-            <div style="font-size:15px;">${feedbackText}</div>
-            
-            <div style="display:flex; flex-wrap:wrap; gap:15px; margin-top:4px;">
-                ${detailsHTML}
-            </div>
-            
-            <div style="font-size:12px; color:#bdc3c7; font-weight:bold; margin-top:4px;">
-                Wynik całkowity: ${quizScore} / ${quizTotal}
-            </div>
+        <div class="quiz-result-row">
             ${quizAlbumLinks(placesToShow)}
-
-            <div style="display:flex; gap:10px; margin-top:8px;">
-                <button class="btn btn-success" id="btn-next-q">Następne pytanie <i class="fas fa-arrow-right"></i></button>
-                <button class="btn btn-secondary" id="btn-end-q">Zakończ Quiz</button>
-            </div>
+            <button class="btn btn-success" id="btn-next-q">Następne pytanie <i class="fas fa-arrow-right"></i></button>
+            <button class="btn btn-secondary" id="btn-end-q">Zakończ Quiz</button>
         </div>
     `;
 
