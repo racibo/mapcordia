@@ -919,8 +919,8 @@ function quizCustomOptions(question, options, correctValue, details){
 async function nextQuizQuestion(){
     await loadQuizGeography();
     const available=[];
-    if(quizVoivodeships.length)available.push('voivodeship','voivodeship-return');
-    if(quizRegions.length)available.push('region');
+    if(quizVoivodeships.length)available.push('voivodeship','voivodeship-return','voivodeship-presence');
+    if(quizRegions.length)available.push('region','region-presence');
     if(quizCountries.length)available.push('foreign-latest','foreign-between');
     if(!available.length||Math.random()<0.58){nextClassicQuizQuestion();return;}
     clearQuizHighlights();quizOverlay.classList.add('visible');quizTotal++;
@@ -936,6 +936,17 @@ async function nextQuizQuestion(){
         const answer=areas[Math.floor(Math.random()*areas.length)];
         const opts=[answer,...sample(areas.filter(x=>x!==answer),Math.min(2,areas.length-1))].map(x=>({value:x,label:x}));
         quizCustomOptions(kind==='region'?'W którym regionie Polski byliście?':'W którym województwie Polski byliście?',opts,answer,'<div>Poprawna odpowiedź: <b>'+answer+'</b></div>');
+        return;
+    }
+    if(kind==='voivodeship-presence'||kind==='region-presence'){
+        const getArea=kind==='region-presence'?quizRegionAt:quizVoivodeshipAt;
+        const visited=new Set(dated.flatMap(p=>parseCoordsMulti(p.coords).map(getArea).filter(Boolean)));
+        const allAreas=[...new Set((kind==='region-presence'?quizRegions.map(x=>x.region):quizVoivodeships.map(x=>x.properties.nazwaJednostki||x.properties.NAZWA||x.properties.nazwa||'')).filter(Boolean))];
+        if(!allAreas.length){quizTotal--;return nextClassicQuizQuestion();}
+        const area=allAreas[Math.floor(Math.random()*allAreas.length)];const yes=visited.has(area);
+        const label=kind==='region-presence'?'regionie':'województwie';
+        quizQuestion.innerHTML='<strong>Czy kiedykolwiek byliście w '+label+' <span style="color:#3498db">'+area+'</span>?</strong>';
+        [{value:'yes',label:'Tak'},{value:'no',label:'Nie'}].forEach(x=>{const b=document.createElement('div');b.className='quiz-option';b.style.textAlign='center';b.textContent=x.label;b.addEventListener('click',()=>finishAnswer((x.value==='yes')===yes,yes?'Tak — ten obszar występuje w zapisach wizyt.':'Nie — nie ma go w zapisach odwiedzonych miejsc.','<div>'+area+'</div>',[]));quizOptions.appendChild(b);});
         return;
     }
     if(kind==='voivodeship-return'){
