@@ -910,7 +910,7 @@ document.querySelectorAll('.color-swatch').forEach(sw=>{
 // Geografia quizu: urzędowe granice PRG, granice państw Natural Earth i regiony z karty panstwamiasta.
 let quizGeoPromise=null, quizRegions=[], quizVoivodeships=[], quizCountries=[], quizMacroregions=[], quizMacroregionsPromise=null;
 function quizRegionAliases(raw){
-    return [...new Set(String(raw||'').split(/[;,|\\n\\r]+/).flatMap(part=>part.split('/')).map(name=>name.trim()).filter(Boolean))];
+    return [...new Set(String(raw||'').replace(/\\r/g,'\\n').split(/[;,|\\n]+/).flatMap(part=>part.split('/')).map(name=>name.trim()).filter(Boolean))];
 }
 function quizPointInRing(point,ring){let inside=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const a=ring[i],b=ring[j];if(((a[1]>point[1])!==(b[1]>point[1]))&&(point[0]<(b[0]-a[0])*(point[1]-a[1])/(b[1]-a[1])+a[0]))inside=!inside;}return inside;}
 function quizPointInGeometry(point,g){if(!g)return false;const ps=g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[];return ps.some(p=>quizPointInRing(point,p[0])&&!p.slice(1).some(h=>quizPointInRing(point,h)));}
@@ -1144,7 +1144,7 @@ function quizForeignTrips(){const visits=[];allPlaces.forEach(place=>{const date
 // ============================================================
 let quizActive=false, quizScore=0, quizTotal=0, quizHighlights=[];
 let quizDateQuestionShare=(()=>{
-    try{const saved=Number(localStorage.getItem('quizDateQuestionShare'));return Number.isFinite(saved)?Math.max(0,Math.min(100,saved)):25;}
+    try{const raw=localStorage.getItem('quizDateQuestionShare');if(raw===null)return 25;const saved=Number(raw);return Number.isFinite(saved)?Math.max(0,Math.min(100,saved)):25;}
     catch(_){return 25;}
 })();
 
@@ -1214,7 +1214,7 @@ async function nextQuizQuestion(){
     const dateTypes=['classic-date'];
     if(quizCountries.length)dateTypes.push('foreign-latest','foreign-between');
     const geographyTypes=[];
-    if(quizVoivodeships.length)geographyTypes.push('voivodeship-presence');
+    if(quizVoivodeships.length)geographyTypes.push('voivodeship','voivodeship-return','voivodeship-presence');
     if(quizRegions.length)geographyTypes.push('region-presence');
     if(quizMacroregions.length)geographyTypes.push('macroregion-presence');
     if(!dateTypes.length&&!geographyTypes.length){nextClassicQuizQuestion();return;}
