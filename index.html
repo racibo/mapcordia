@@ -950,11 +950,26 @@ async function nextQuizQuestion(){
     if(kind==='voivodeship'||kind==='region'){
         const getArea=kind==='region'?quizRegionAt:quizVoivodeshipAt;
         const located=dated.map(place=>({place,area:parseCoordsMulti(place.coords).map(getArea).find(Boolean)||''})).filter(x=>x.area);
-        const areas=[...new Set(located.map(x=>x.area))];
-        if(areas.length<2){quizTotal--;return nextClassicQuizQuestion();}
-        const answer=areas[Math.floor(Math.random()*areas.length)];
-        const opts=[answer,...sample(areas.filter(x=>x!==answer),Math.min(2,areas.length-1))].map(x=>({value:x,label:x}));
-        quizCustomOptions(kind==='region'?'W którym regionie Polski byliście?':'W którym województwie Polski byliście?',opts,answer,'<div>Poprawna odpowiedź: <b>'+answer+'</b></div>');
+        if(!located.length){quizTotal--;return nextClassicQuizQuestion();}
+
+        // Pytanie dotyczy jednego konkretnego miejsca. Nie wolno budować
+        // odpowiedzi z samych odwiedzonych obszarów, bo wtedy kilka opcji
+        // może być jednocześnie prawidłowych.
+        const target=located[Math.floor(Math.random()*located.length)];
+        const answer=target.area;
+        const allAreas=[...new Set((kind==='region'
+            ? quizRegions.map(x=>x.region)
+            : quizVoivodeships.map(x=>x.properties.nazwaJednostki||x.properties.NAZWA||x.properties.nazwa||'')
+        ).map(x=>String(x||'').trim()).filter(Boolean))];
+        const distractors=sample(allAreas.filter(x=>x!==answer),2);
+        if(distractors.length<2){quizTotal--;return nextClassicQuizQuestion();}
+        const opts=[answer,...distractors].map(x=>({value:x,label:x}));
+        const placeName=target.place.displayName||target.place.name;
+        const question=kind==='region'
+            ? 'W jakim regionie leży miejsce: <span style="color:#3498db">'+placeName+'</span>?'
+            : 'W jakim województwie leży miejsce: <span style="color:#3498db">'+placeName+'</span>?';
+        quizCustomOptions(question,opts,answer,'<div><b>'+placeName+'</b> · '+answer+'</div>');
+        showQuizPlacesOnMap([target.place],true);
         return;
     }
     if(kind==='voivodeship-presence'||kind==='region-presence'){
