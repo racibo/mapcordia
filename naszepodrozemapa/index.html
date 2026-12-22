@@ -540,13 +540,13 @@ function getDateYear(value) {
 function getDateSortValue(value) {
     const raw = String(value || '').trim();
     if (!raw) return 0;
-    const sheetsDate = raw.match(/Date\\(\\s*(\\d{4})\\s*,\\s*(\\d{1,2})\\s*,\\s*(\\d{1,2})/i);
+    const sheetsDate = raw.match(/Date\(\s*(\d{4})\s*,\s*(\d{1,2})\s*,\s*(\d{1,2})/i);
     if (sheetsDate) return new Date(Number(sheetsDate[1]), Number(sheetsDate[2]), Number(sheetsDate[3])).getTime();
-    const iso = raw.match(/^(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})/);
+    const iso = raw.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
     if (iso) return new Date(Number(iso[1]), Number(iso[2])-1, Number(iso[3])).getTime();
-    const polish = raw.match(/^(\\d{1,2})[.\\-/](\\d{1,2})[.\\-/](\\d{4})$/);
+    const polish = raw.match(/^(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{4})$/);
     if (polish) return new Date(Number(polish[3]), Number(polish[2])-1, Number(polish[1])).getTime();
-    const yearOnly = raw.match(/^(\\d{4})$/);
+    const yearOnly = raw.match(/^(\d{4})$/);
     if (yearOnly) return new Date(Number(yearOnly[1]), 0, 1).getTime();
     const parsed = new Date(raw);
     return Number.isNaN(parsed.getTime()) ? 0 : parsed.getTime();
