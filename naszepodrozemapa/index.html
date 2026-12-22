@@ -427,7 +427,7 @@ async function fetchGoogleSheetsData() {
                 displayName: rawName,
                 subName,
                 coords,
-                albums: rawUrls.map(url => ({ url, label: subName || "Album" })),
+                albums: rawUrls.map(url => ({ url, label: rawName })),
                 description: description && subName ? `<b>${subName}:</b> ${description}` : description,
                 date,
                 dates: date ? [date] : [],
@@ -1325,7 +1325,7 @@ function handleYearAnswer(chosenYear, correctYear, targetPlace){
 function quizAlbumLinks(places){
     const albums=[...new Map((places||[]).flatMap(p=>p.albums||[]).filter(a=>a&&a.url).map(a=>[a.url,a])).values()];
     if(!albums.length)return '';
-    return albums.map((a,i)=>'<a href="'+a.url+'" target="_blank" rel="noopener noreferrer" class="btn btn-album"><i class="fas fa-images"></i> '+(i===0?'Zobacz zdjęcia z tej wycieczki':('Album '+(i+1)))+'</a>').join('');
+    return albums.map(a=>'<a href="'+a.url+'" target="_blank" rel="noopener noreferrer" class="btn btn-album"><i class="fas fa-images"></i> '+escapeHtml(a.label||'Album')+'</a>').join('');
 }
 function finishAnswer(isCorrect, feedbackText, detailsHTML, placesToShow, regionsToShow=[], voivodeshipsToShow=[]) {
     if(isCorrect) quizScore++;
@@ -1336,6 +1336,7 @@ function finishAnswer(isCorrect, feedbackText, detailsHTML, placesToShow, region
 
     const infoContent = document.getElementById('info-content');
     infoContent.innerHTML = `
+        ${feedbackText ? '<div class="quiz-answer-feedback" style="margin-bottom:8px;padding:8px 10px;border-radius:6px;line-height:1.45;background:rgba(255,255,255,.08)">' + feedbackText + '</div>' : ''}
         ${detailsHTML ? '<div class="quiz-answer-details" style="margin-bottom:10px;padding:8px 10px;background:rgba(255,255,255,.08);border-radius:6px;line-height:1.45">' + detailsHTML + '</div>' : ''}
         <div class="quiz-result-row">
             ${quizAlbumLinks(placesToShow)}
