@@ -911,7 +911,7 @@ function quizCountryAt(p){const point=[p.lng,p.lat],f=quizCountries.find(x=>quiz
 function quizVoivodeshipAt(p){const f=quizVoivodeships.find(x=>quizPointInGeometry([p.lng,p.lat],x.geometry));return f?(f.properties.nazwaJednostki||f.properties.NAZWA||f.properties.nazwa||''):'';}
 function quizParseCSV(t){const out=[];let row=[],v='',q=false;for(let i=0;i<t.length;i++){const c=t[i];if(q){if(c==='"'&&t[i+1]==='"'){v+='"';i++;}else if(c==='"')q=false;else v+=c;}else if(c==='"'&&!v)q=true;else if(c===','){row.push(v);v='';}else if(c==='\n'||c==='\r'){if(c==='\r'&&t[i+1]==='\n')i++;row.push(v);if(row.some(x=>x.trim()))out.push(row);row=[];v='';}else v+=c;}if(v||row.length){row.push(v);if(row.some(x=>x.trim()))out.push(row);}return out;}
 async function quizFetchFeatures(url){const r=await fetch(url);if(!r.ok)throw Error('HTTP '+r.status);const j=await r.json();return j.features||[];}
-async function loadQuizGeography(){if(quizGeoPromise)return quizGeoPromise;quizGeoPromise=(async()=>{await Promise.all([quizFetchFeatures('https://ogcapi.geoportal.gov.pl/res/ims/maps/PRG/apiFeatures/collections/GranicaWojewodztwa/items?f=json&limit=100').then(x=>quizVoivodeships=x).catch(e=>console.warn('PRG:',e)),quizFetchFeatures('https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson').then(x=>quizCountries=x).catch(e=>console.warn('Granice państw:',e)),(async()=>{const r=await fetch('https://docs.google.com/spreadsheets/d/1TmRHJDv6IMlGwg761JV50M8vS4zXTdWBtjDziAleSQI/gviz/tq?tqx=out:csv&sheet=panstwamiasta');if(!r.ok)throw Error('HTTP '+r.status);quizRegions=quizParseCSV(await r.text()).slice(1).map(a=>({points:parseCoordsMulti(String(a[1]||'')),region:String(a[2]||'').trim()})).filter(x=>x.points.length&&x.region);})().catch(e=>console.warn('Regiony:',e))]);})();return quizGeoPromise;}
+async function loadQuizGeography(){if(quizGeoPromise)return quizGeoPromise;quizGeoPromise=(async()=>{await Promise.all([quizFetchFeatures('https://ogcapi.geoportal.gov.pl/res/ims/maps/PRG/apiFeatures/collections/GranicaWojewodztwa/items?f=json&limit=100').then(x=>quizVoivodeships=x).catch(e=>console.warn('PRG:',e)),quizFetchFeatures('https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_admin_0_countries.geojson').then(x=>quizCountries=x).catch(e=>console.warn('Granice państw:',e)),(async()=>{const r=await fetch('https://docs.google.com/spreadsheets/d/1TmRHJDv6IMlGwg761JV50M8vS4zXTdWBtjDziAleSQI/gviz/tq?tqx=out:csv&sheet=panstwamiasta');if(!r.ok)throw Error('HTTP '+r.status);quizRegions=quizParseCSV(await r.text()).slice(1).map(a=>({points:parseCoordsMulti(String(a[1]||'')),region:String(a[2]||'').trim()})).filter(x=>x.points.length&&x.region);})().catch(e=>console.warn('Regiony:',e))]);})();return quizGeoPromise;}
 // Geometria regionów: ten sam algorytm Voronoi i przycinanie do granicy Polski
 // co w prostodocelu.racibo.pl. Punkty i przypisania regionów pochodzą z karty panstwamiasta.
 let quizRegionBoundaryPromise=null, quizRegionCellsByName=null, quizRegionRenderRequestId=0;
@@ -1084,9 +1084,9 @@ function showQuizPlacesOnMap(places, showDetails = false){
     else if(bounds.length===1) map.setView(bounds[0],13);
 }
 
-function quizCustomOptions(question, options, correctValue, details, placesToShow=[], regionsToShow=[]){
+function quizCustomOptions(question, options, correctValue, details, placesToShow=[], regionsToShow=[], countriesToShow=[]){
     quizQuestion.innerHTML='<strong>'+question+'</strong>';quizOptions.innerHTML='';
-    sample(options,options.length).forEach(option=>{const b=document.createElement('div');b.className='quiz-option';b.style.textAlign='center';b.textContent=option.label;b.addEventListener('click',()=>{const ok=option.value===correctValue;const msg=ok?'<span style="color:#2ecc71;font-weight:bold">Dobrze!</span>':'<span style="color:#e74c3c;font-weight:bold">Nie tym razem.</span> Poprawna odpowiedź: '+options.find(x=>x.value===correctValue).label+'.';finishAnswer(ok,msg,details||'',placesToShow||[],regionsToShow||[]);});quizOptions.appendChild(b);});
+    sample(options,options.length).forEach(option=>{const b=document.createElement('div');b.className='quiz-option';b.style.textAlign='center';b.textContent=option.label;b.addEventListener('click',()=>{const ok=option.value===correctValue;const msg=ok?'<span style="color:#2ecc71;font-weight:bold">Dobrze!</span>':'<span style="color:#e74c3c;font-weight:bold">Nie tym razem.</span> Poprawna odpowiedź: '+options.find(x=>x.value===correctValue).label+'.';finishAnswer(ok,msg,details||'',placesToShow||[],regionsToShow||[]);if(countriesToShow.length)showQuizAnswerCountries(countriesToShow);});quizOptions.appendChild(b);});
 }
 async function nextQuizQuestion(){
     await loadQuizGeography();
@@ -1156,11 +1156,25 @@ async function nextQuizQuestion(){
     if(!trips.length){quizTotal--;return nextClassicQuizQuestion();}
     if(kind==='foreign-latest'){
         const last=trips[trips.length-1];
+        // Pytamy o datę, więc nazwy krajów nie mogą znajdować się w wariantach odpowiedzi.
+        const alternatives=sample(trips.slice(0,-1),Math.min(2,trips.length-1));
+        const candidates=[last,...alternatives];
+        if(candidates.length<2){quizTotal--;return nextClassicQuizQuestion();}
         const correct=String(last.startDate);
-        const opts=trips.map(t=>({value:String(t.startDate),label:new Date(t.startDate).toLocaleDateString('pl-PL')+' · '+t.countries.join(', ')}));
-        if(opts.length<2){quizTotal--;return nextClassicQuizQuestion();}
-        quizCustomOptions('Kiedy rozpoczęła się ostatnia wycieczka zagraniczna?',opts,correct,'<div>'+opts.find(x=>x.value===correct).label+'</div>',last.visits.map(v=>v.place));
-        showQuizPlacesOnMap(last.visits.map(v=>v.place),false);showQuizAnswerCountries(last.countries);return;
+        const opts=candidates.map(t=>({value:String(t.startDate),label:new Date(t.startDate).toLocaleDateString('pl-PL')}));
+        const candidatePlaces=[...new Set(candidates.flatMap(t=>t.visits.map(v=>v.place)))];
+        const candidateCountries=[...new Set(candidates.flatMap(t=>t.countries))];
+        quizCustomOptions(
+            'Kiedy rozpoczęła się ostatnia wycieczka zagraniczna?',
+            opts,correct,
+            '<div>Ostatnia wycieczka: '+new Date(last.startDate).toLocaleDateString('pl-PL')+' · '+last.countries.join(', ')+'</div>',
+            last.visits.map(v=>v.place),[],last.countries
+        );
+        // Na mapie pokazujemy kraje z trzech możliwych wycieczek; po odpowiedzi
+        // zostają tylko kraje należące do prawidłowej (ostatniej) wycieczki.
+        showQuizPlacesOnMap(candidatePlaces,false);
+        showQuizAnswerCountries(candidateCountries);
+        return;
     }
     const between=[];for(let i=0;i<trips.length-2;i++){const middle=trips[i+1];const before=trips[i],after=trips[i+2];middle.countries.forEach(c=>between.push({middle,before,after,country:c}));}
     if(!between.length){quizTotal--;return nextClassicQuizQuestion();}
@@ -1169,7 +1183,7 @@ async function nextQuizQuestion(){
     const opts=[item.country,...sample(countries.filter(c=>c!==item.country),2)].map(x=>({value:x,label:x}));
     const beforeYear=quizYearForTrip(item.before),middleYear=quizYearForTrip(item.middle),afterYear=quizYearForTrip(item.after);
     const beforeLabel=quizTripCountries(item.before),afterLabel=quizTripCountries(item.after);
-    quizCustomOptions('Jaki kraj odwiedziliście pomiędzy wycieczkami do '+beforeLabel+' ('+beforeYear+') i '+afterLabel+' ('+afterYear+')?',opts,item.country,'<div><b>'+beforeLabel+'</b> · '+beforeYear+' → <b>'+item.country+'</b> · '+middleYear+' → <b>'+afterLabel+'</b> · '+afterYear+'</div>',item.middle.visits.map(v=>v.place));
+    quizCustomOptions('Jaki kraj odwiedziliście pomiędzy wycieczkami do '+beforeLabel+' ('+beforeYear+') i '+afterLabel+' ('+afterYear+')?',opts,item.country,'<div><b>'+beforeLabel+'</b> · '+beforeYear+' → <b>'+item.country+'</b> · '+middleYear+' → <b>'+afterLabel+'</b> · '+afterYear+'</div>',item.middle.visits.map(v=>v.place),[],opts.map(x=>x.value));
     showQuizPlacesOnMap(item.middle.visits.map(v=>v.place),false);
     showQuizAnswerCountries(opts.map(x=>x.value));
 }
