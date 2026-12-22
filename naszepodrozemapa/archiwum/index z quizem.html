@@ -1,0 +1,705 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Mapa Serc</title>
+
+    <!-- PWA / ikona aplikacji -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Mapa Serc">
+    <meta name="theme-color" content="#e74c3c">
+
+    <!-- Favicon — serduszko na ciemnym tle -->
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%232c3e50'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='42' fill='%23e74c3c'%3E%E2%99%A5%3C/text%3E%3C/svg%3E">
+    <!-- Apple touch icon (dodaj do ekranu głównego) -->
+    <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='32' fill='%232c3e50'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='130' fill='%23e74c3c'%3E%E2%99%A5%3C/text%3E%3C/svg%3E">
+
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.1.1/css/all.min.css" />
+
+    <style>
+        * { box-sizing: border-box; }
+        body, html { margin:0; padding:0; height:100%; font-family:'Segoe UI',Tahoma,Geneva,Verdana,sans-serif; }
+        #container { display:flex; flex-direction:column; height:100%; }
+
+        /* --- MENU --- */
+        #menu {
+            display:flex; background-color:#34495e;
+            border-bottom:1px solid #2c3e50;
+            padding:6px 0; justify-content:center; flex-wrap:wrap; gap:4px;
+        }
+        .menu-item {
+            padding:6px 14px; cursor:pointer; transition:all 0.3s;
+            color:#ecf0f1; font-weight:500; display:flex; align-items:center;
+            border-radius:5px; margin:2px; font-size:13px; user-select:none;
+        }
+        .menu-item:hover { background-color:#3498db; }
+        .menu-item.active { background-color:#3498db; box-shadow:inset 0 -3px 0 #2980b9; }
+        .menu-item i { margin-right:6px; }
+        #quiz-btn { background-color:#6c3483; }
+        #quiz-btn:hover { background-color:#5b2c6f; }
+        #quiz-btn.active { background-color:#5b2c6f; box-shadow:inset 0 -3px 0 #4a235a; }
+
+        /* --- OPCJE WYGLĄDU --- */
+        #options-bar {
+            display:flex; background-color:#2c3e50;
+            border-bottom:1px solid #34495e;
+            padding:4px 12px; align-items:center; flex-wrap:wrap; gap:12px;
+        }
+        .opt-label { color:#bdc3c7; font-size:12px; white-space:nowrap; }
+        .shape-buttons { display:flex; gap:4px; }
+        .shape-btn {
+            background:#34495e; border:2px solid transparent; border-radius:5px;
+            color:#ecf0f1; padding:4px 8px; cursor:pointer; font-size:14px;
+            transition:all 0.2s; line-height:1;
+        }
+        .shape-btn:hover { background:#3d566e; }
+        .shape-btn.active { border-color:#3498db; background:#3d566e; }
+        .color-swatches { display:flex; gap:5px; align-items:center; }
+        .color-swatch {
+            width:20px; height:20px; border-radius:50%; cursor:pointer;
+            border:2px solid transparent; transition:border-color 0.2s;
+        }
+        .color-swatch.active { border-color:#ecf0f1; }
+        .color-swatch:hover { transform:scale(1.15); }
+
+        /* --- MAPA --- */
+        #map-container { flex-grow:1; position:relative; }
+        #map { width:100%; height:100%; }
+
+        /* --- PANEL INFO --- */
+        #info-panel {
+            background-color:#2c3e50; border-top:1px solid #34495e;
+            color:#ecf0f1; min-height:80px; max-height:110px;
+            overflow:hidden; box-shadow:0 -2px 10px rgba(0,0,0,.1);
+        }
+        .info-content { padding:8px 16px; }
+        #info-panel h3 { margin:0 0 4px; color:#ecf0f1; font-size:15px; }
+
+        /* --- QUIZ OVERLAY --- */
+        #quiz-overlay {
+            display:none; position:absolute; inset:0;
+            background:rgba(0,0,0,.55); z-index:800;
+            align-items:center; justify-content:center;
+        }
+        #quiz-overlay.visible { display:flex; }
+        #quiz-box {
+            background:#2c3e50; border-radius:12px; padding:24px 28px;
+            max-width:420px; width:90%; position:relative;
+            box-shadow:0 8px 32px rgba(0,0,0,.5); color:#ecf0f1; text-align:center;
+        }
+        #quiz-box h2 { margin:0 0 4px; font-size:18px; color:#f0b27a; }
+        #quiz-score { font-size:12px; color:#bdc3c7; margin-bottom:10px; }
+        #quiz-question { font-size:15px; margin:0 0 16px; line-height:1.4; }
+        .quiz-options { display:flex; flex-direction:column; gap:8px; }
+        .quiz-option {
+            background:#34495e; border:2px solid transparent; border-radius:8px;
+            padding:11px 14px; cursor:pointer; font-size:14px;
+            transition:all 0.2s; text-align:left;
+        }
+        .quiz-option:hover { background:#3d566e; border-color:#3498db; }
+        .quiz-option.correct { background:#1e8449; border-color:#2ecc71; cursor:default; }
+        .quiz-option.wrong   { background:#922b21; border-color:#e74c3c; cursor:default; }
+        .quiz-option.reveal  { background:#1a5276; border-color:#3498db; cursor:default; }
+        #quiz-feedback { margin-top:12px; font-size:14px; min-height:20px; font-weight:600; }
+        #quiz-next {
+            margin-top:14px; display:none; background:#6c3483; color:white;
+            border:none; border-radius:8px; padding:10px 24px;
+            cursor:pointer; font-size:14px; transition:background 0.2s;
+        }
+        #quiz-next:hover { background:#5b2c6f; }
+        #quiz-close {
+            position:absolute; top:10px; right:14px; background:none; border:none;
+            color:#bdc3c7; font-size:20px; cursor:pointer; line-height:1;
+        }
+
+        /* --- MISC --- */
+        .marker-highlight {
+            stroke:#e74c3c; stroke-width:3;
+            fill:rgba(231,76,60,.2); animation:pulse 2s infinite;
+        }
+        @keyframes pulse {
+            0%   { stroke-opacity:1; fill-opacity:.2; }
+            50%  { stroke-opacity:.7; fill-opacity:.1; }
+            100% { stroke-opacity:1; fill-opacity:.2; }
+        }
+        a { color:#3498db; text-decoration:none; transition:color .2s; }
+        a:hover { color:#2980b9; text-decoration:underline; }
+        .place-info { display:flex; align-items:center; }
+        .place-details { flex-grow:1; overflow:hidden; }
+        .place-actions { display:flex; gap:6px; margin-left:12px; flex-wrap:wrap; }
+        .btn {
+            padding:5px 10px; border-radius:4px; text-decoration:none;
+            display:inline-flex; align-items:center; font-size:12px;
+            transition:all .2s; white-space:nowrap;
+        }
+        .btn i { margin-right:4px; }
+        .btn-primary  { background:#e74c3c; color:white; }
+        .btn-primary:hover  { background:#c0392b; color:white; text-decoration:none; }
+        .btn-album    { background:#2980b9; color:white; }
+        .btn-album:hover    { background:#1a6090; color:white; text-decoration:none; }
+        .btn-secondary{ background:#95a5a6; color:white; }
+        .btn-secondary:hover{ background:#7f8c8d; color:white; text-decoration:none; }
+        .loader { text-align:center; padding:10px; color:#7f8c8d; }
+        .description {
+            font-size:13px; color:#ecf0f1; white-space:nowrap;
+            overflow:hidden; text-overflow:ellipsis; max-width:100%;
+        }
+        .date-badge {
+            display:inline-block; background:#e74c3c; color:white;
+            padding:2px 6px; border-radius:10px; font-size:11px; margin-left:8px;
+        }
+        .read-more { font-size:12px; color:#3498db; cursor:pointer; margin-left:5px; }
+        .read-more:hover { text-decoration:underline; }
+
+        /* --- MODAL --- */
+        .modal {
+            display:none; position:fixed; z-index:1000; inset:0;
+            overflow:auto; background:rgba(0,0,0,.7);
+        }
+        .modal-content {
+            background:#2c3e50; margin:15% auto; padding:20px;
+            border-radius:5px; width:70%; max-width:600px;
+            box-shadow:0 5px 15px rgba(0,0,0,.3); color:#ecf0f1; position:relative;
+        }
+        .close { color:#aaa; float:right; font-size:28px; font-weight:bold; cursor:pointer; }
+        .close:hover { color:#3498db; }
+        .modal-description { margin-top:15px; line-height:1.5; max-height:300px; overflow-y:auto; }
+
+        @media (max-width:768px) {
+            .place-info { flex-direction:column; align-items:flex-start; }
+            .place-actions { margin-top:8px; margin-left:0; }
+            .menu-item { padding:7px 10px; font-size:12px; }
+            #info-panel { max-height:130px; }
+            #quiz-box { padding:16px 14px; }
+        }
+    </style>
+</head>
+<body>
+<div id="container">
+
+    <!-- MENU -->
+    <div id="menu">
+        <div class="menu-item year-filter active" data-year="all">Wszystkie</div>
+        <div class="menu-item" id="quiz-btn"><i class="fas fa-question-circle"></i>Quiz</div>
+    </div>
+
+    <!-- OPCJE WYGLĄDU -->
+    <div id="options-bar">
+        <span class="opt-label"><i class="fas fa-map-marker-alt" style="margin-right:4px"></i>Kształt:</span>
+        <div class="shape-buttons">
+            <button class="shape-btn active" data-shape="heart"  title="Serduszko">♥</button>
+            <button class="shape-btn"        data-shape="pin"    title="Pinezka">📍</button>
+            <button class="shape-btn"        data-shape="dot"    title="Punkt">●</button>
+            <button class="shape-btn"        data-shape="circle" title="Kółko">○</button>
+            <button class="shape-btn"        data-shape="arrow"  title="Strzałka">▲</button>
+        </div>
+        <span class="opt-label" style="margin-left:8px"><i class="fas fa-palette" style="margin-right:4px"></i>Kolor:</span>
+        <div class="color-swatches">
+            <div class="color-swatch active" data-color="#e74c3c" style="background:#e74c3c" title="Czerwony"></div>
+            <div class="color-swatch"        data-color="#e67e22" style="background:#e67e22" title="Pomarańczowy"></div>
+            <div class="color-swatch"        data-color="#f1c40f" style="background:#f1c40f" title="Żółty"></div>
+            <div class="color-swatch"        data-color="#2ecc71" style="background:#2ecc71" title="Zielony"></div>
+            <div class="color-swatch"        data-color="#3498db" style="background:#3498db" title="Niebieski"></div>
+            <div class="color-swatch"        data-color="#9b59b6" style="background:#9b59b6" title="Fioletowy"></div>
+            <div class="color-swatch"        data-color="#ecf0f1" style="background:#ecf0f1" title="Biały"></div>
+        </div>
+    </div>
+
+    <!-- MAPA + QUIZ OVERLAY -->
+    <div id="map-container">
+        <div id="map"></div>
+
+        <div id="quiz-overlay">
+            <div id="quiz-box">
+                <button id="quiz-close" title="Zamknij quiz">✕</button>
+                <h2>🧭 Quiz wspomnień</h2>
+                <div id="quiz-score"></div>
+                <div id="quiz-question"></div>
+                <div class="quiz-options" id="quiz-options"></div>
+                <div id="quiz-feedback"></div>
+                <button id="quiz-next">Następne pytanie →</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- PANEL INFO -->
+    <div id="info-panel">
+        <div class="info-content" id="info-content">
+            <p>Kliknij na marker lub mapę, aby zobaczyć informacje o miejscu.</p>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL OPISU -->
+<div id="descriptionModal" class="modal">
+    <div class="modal-content">
+        <span class="close">&times;</span>
+        <h3 id="modalTitle"></h3>
+        <div id="modalDescription" class="modal-description"></div>
+    </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script>
+// ============================================================
+//  WYGLĄD MARKERÓW
+// ============================================================
+let currentShape = 'heart';
+let currentColor = '#e74c3c';
+
+function createMarkerIcon(shape, color) {
+    shape = shape || currentShape;
+    color = color || currentColor;
+    let html = '', size = [24,24], anchor = [12,12];
+    switch(shape) {
+        case 'heart':
+            html = `<i class="fas fa-heart" style="color:${color};font-size:22px;text-shadow:0 0 3px rgba(0,0,0,.5)"></i>`;
+            break;
+        case 'pin':
+            html = `<i class="fas fa-map-marker-alt" style="color:${color};font-size:26px;text-shadow:0 0 3px rgba(0,0,0,.5)"></i>`;
+            size=[24,30]; anchor=[12,28]; break;
+        case 'dot':
+            html = `<div style="background:${color};width:16px;height:16px;border-radius:50%;border:2px solid rgba(255,255,255,.8);box-shadow:0 0 4px rgba(0,0,0,.5)"></div>`;
+            size=[16,16]; anchor=[8,8]; break;
+        case 'circle':
+            html = `<div style="width:18px;height:18px;border-radius:50%;border:3px solid ${color};box-shadow:0 0 4px rgba(0,0,0,.5);background:rgba(255,255,255,.15)"></div>`;
+            size=[18,18]; anchor=[9,9]; break;
+        case 'arrow':
+            html = `<div style="width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-bottom:18px solid ${color};filter:drop-shadow(0 1px 2px rgba(0,0,0,.5))"></div>`;
+            size=[18,18]; anchor=[9,9]; break;
+        default:
+            html = `<i class="fas fa-heart" style="color:${color};font-size:22px"></i>`;
+    }
+    return L.divIcon({ className:'', html, iconSize:size, iconAnchor:anchor });
+}
+
+// ============================================================
+//  POBIERANIE DANYCH
+// ============================================================
+async function fetchGoogleSheetsData() {
+    try {
+        const sheetId   = "1TmRHJDv6IMlGwg761JV50M8vS4zXTdWBtjDziAleSQI";
+        const sheetName = "serduszkowo";
+        const url = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(sheetName)}`;
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const csv = await res.text();
+
+        const rows = csv.split('\n').map(row => {
+            const m = row.match(/(".*?"|[^",\s]+)(?=\s*,|\s*$)/g);
+            if (!m) return [];
+            return m.map(v => v.startsWith('"') && v.endsWith('"') ? v.slice(1,-1).replace(/""/g,'"') : v);
+        });
+
+        const h = rows[0];
+        const idx = {
+            name:  h.indexOf("nazwa"),
+            coords:h.indexOf("wspolrzedne"),
+            photo: h.indexOf("adresZdjec"),
+            desc:  h.indexOf("opis"),
+            date:  h.indexOf("data")
+        };
+        if (idx.name===-1||idx.coords===-1) { console.error("Brak kolumn",h); return []; }
+
+        const places = [];
+        for (let i=1;i<rows.length;i++) {
+            const r=rows[i]; if(r.length<=1) continue;
+            places.push({
+                name:   r[idx.name]||"",
+                coords: r[idx.coords]||"",
+                // Wiele linków do albumów oddzielonych średnikiem → tablica
+                photoUrls: idx.photo!==-1 && r[idx.photo]
+                    ? r[idx.photo].split(';').map(u=>u.trim()).filter(u=>u) : [],
+                description: idx.desc!==-1 ? (r[idx.desc]||"") : "",
+                date: idx.date!==-1 ? (r[idx.date]||"") : ""
+            });
+        }
+        return places.filter(p=>p.name&&p.coords&&p.date);
+    } catch(e) { console.error("Błąd pobierania:",e); return []; }
+}
+
+// ============================================================
+//  GEOMETRIA OBSZARÓW
+// ============================================================
+const LAT_M = 111320;
+const LNG_M = 111320 * Math.cos(54.4 * Math.PI / 180);
+
+function parseCoordsMulti(s) {
+    return s.split(';').map(seg=>{
+        const p=seg.trim().split(',').map(parseFloat);
+        return p.length===2&&!isNaN(p[0])&&!isNaN(p[1])?{lat:p[0],lng:p[1]}:null;
+    }).filter(Boolean);
+}
+function calcCentroid(pts) {
+    return {lat:pts.reduce((s,p)=>s+p.lat,0)/pts.length, lng:pts.reduce((s,p)=>s+p.lng,0)/pts.length};
+}
+function toFlat(p,c)  { return {x:(p.lng-c.lng)*LNG_M, y:(p.lat-c.lat)*LAT_M}; }
+function fromFlat(f,c){ return [c.lat+f.y/LAT_M, c.lng+f.x/LNG_M]; }
+
+function buildEllipse(p1,p2,steps=48) {
+    const c=calcCentroid([p1,p2]),f1=toFlat(p1,c),f2=toFlat(p2,c);
+    const dx=f2.x-f1.x,dy=f2.y-f1.y,a=Math.sqrt(dx*dx+dy*dy)/2,b=Math.max(a*0.42,150),angle=Math.atan2(dy,dx);
+    const pts=[];
+    for(let i=0;i<steps;i++){const t=2*Math.PI*i/steps,ex=a*Math.cos(t),ey=b*Math.sin(t);
+        pts.push(fromFlat({x:ex*Math.cos(angle)-ey*Math.sin(angle),y:ex*Math.sin(angle)+ey*Math.cos(angle)},c));}
+    return pts;
+}
+function convexHull(pts) {
+    const s=[...pts].sort((a,b)=>a.x!==b.x?a.x-b.x:a.y-b.y);
+    const cross=(o,a,b)=>(a.x-o.x)*(b.y-o.y)-(a.y-o.y)*(b.x-o.x);
+    const lo=[],up=[];
+    for(const p of s){while(lo.length>=2&&cross(lo[lo.length-2],lo[lo.length-1],p)<=0)lo.pop();lo.push(p);}
+    for(let i=s.length-1;i>=0;i--){const p=s[i];while(up.length>=2&&cross(up[up.length-2],up[up.length-1],p)<=0)up.pop();up.push(p);}
+    up.pop();lo.pop();return lo.concat(up);
+}
+function buildRoundedPolygon(points,rf=0.5,arc=8) {
+    const c=calcCentroid(points),flat=convexHull(points.map(p=>toFlat(p,c))),n=flat.length;
+    const cx=flat.reduce((s,p)=>s+p.x,0)/n,cy=flat.reduce((s,p)=>s+p.y,0)/n,res=[];
+    for(let i=0;i<n;i++){
+        const prev=flat[(i-1+n)%n],curr=flat[i],next=flat[(i+1)%n];
+        const d1x=curr.x-prev.x,d1y=curr.y-prev.y,d2x=next.x-curr.x,d2y=next.y-curr.y;
+        const l1=Math.sqrt(d1x*d1x+d1y*d1y),l2=Math.sqrt(d2x*d2x+d2y*d2y);
+        const u1x=d1x/l1,u1y=d1y/l1,u2x=d2x/l2,u2y=d2y/l2;
+        const r=Math.min(l1,l2)*Math.min(rf,0.32);
+        const t1x=curr.x-u1x*r,t1y=curr.y-u1y*r,t2x=curr.x+u2x*r,t2y=curr.y+u2y*r;
+        const bx=u1x+u2x,by=u1y+u2y,bl=Math.sqrt(bx*bx+by*by)||1;
+        const dot=u1x*u2x+u1y*u2y,sh=Math.sqrt((1-Math.max(-1,Math.min(1,dot)))/2);
+        const ad=sh>0.01?r/sh:r,sign=(curr.x-cx)*bx+(curr.y-cy)*by>0?-1:1;
+        const ocx=curr.x+sign*(bx/bl)*ad,ocy=curr.y+sign*(by/bl)*ad;
+        const a1=Math.atan2(t1y-ocy,t1x-ocx),a2=Math.atan2(t2y-ocy,t2x-ocx);
+        let da=a2-a1;while(da>Math.PI)da-=2*Math.PI;while(da<-Math.PI)da+=2*Math.PI;
+        res.push(fromFlat({x:t1x,y:t1y},c));
+        for(let s=1;s<arc;s++){const a=a1+da*s/arc;res.push(fromFlat({x:ocx+ad*Math.cos(a),y:ocy+ad*Math.sin(a)},c));}
+        res.push(fromFlat({x:t2x,y:t2y},c));
+    }
+    return res;
+}
+function buildShape(pts) {
+    return pts.length===2?buildEllipse(pts[0],pts[1]):buildRoundedPolygon(pts);
+}
+
+// ============================================================
+//  MAPA
+// ============================================================
+document.getElementById('info-content').innerHTML =
+    `<div class="loader"><i class="fas fa-spinner fa-spin"></i> Ładowanie danych...</div>`;
+
+const map = L.map('map',{center:[54.40,18.62],zoom:12,zoomControl:false});
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+    attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+}).addTo(map);
+L.control.zoom({position:'topleft'}).addTo(map);
+
+const PanControl = L.Control.extend({
+    options:{position:'topleft'},
+    onAdd(map){
+        const c=L.DomUtil.create('div','leaflet-bar leaflet-control');
+        Object.assign(c.style,{backgroundColor:'white',width:'26px',height:'78px',
+            display:'flex',flexDirection:'column',borderRadius:'4px',
+            boxShadow:'0 1px 5px rgba(0,0,0,.65)',marginTop:'10px'});
+        [['up','↑'],['left','←'],['right','→'],['down','↓']].forEach(([action,sym])=>{
+            const b=L.DomUtil.create('a','',c); b.href='#'; b.innerHTML=sym;
+            Object.assign(b.style,{textAlign:'center',lineHeight:'26px',height:'26px',color:'#333',display:'block'});
+            L.DomEvent.on(b,'click',L.DomEvent.stopPropagation).on(b,'click',L.DomEvent.preventDefault)
+                      .on(b,'click',()=>{const d=50;
+                          if(action==='up')map.panBy([0,-d]);if(action==='down')map.panBy([0,d]);
+                          if(action==='left')map.panBy([-d,0]);if(action==='right')map.panBy([d,0]);});
+        });
+        return c;
+    }
+});
+new PanControl().addTo(map);
+
+// ============================================================
+//  STAN
+// ============================================================
+let allPlaces=[], markers=[], areaPolygons=[], currentHighlight=null, selectedPlace=null;
+
+// ============================================================
+//  MARKERY + OBSZARY
+// ============================================================
+function addMarkers(places) {
+    markers.forEach(m=>map.removeLayer(m.marker)); markers=[];
+    areaPolygons.forEach(p=>map.removeLayer(p));   areaPolygons=[];
+
+    places.forEach(place=>{
+        const points=parseCoordsMulti(place.coords);
+        if(!points.length) return;
+        let markerLatLng, isArea=points.length>1;
+
+        if(!isArea){
+            markerLatLng=[points[0].lat,points[0].lng];
+        } else {
+            const center=calcCentroid(points);
+            markerLatLng=[center.lat,center.lng];
+            const poly=L.polygon(buildShape(points),{
+                color:currentColor,weight:2.5,opacity:.9,
+                dashArray:'8,6',fillColor:currentColor,fillOpacity:.28
+            }).addTo(map);
+            poly.on('click',e=>{
+                L.DomEvent.stopPropagation(e);
+                selectPlace(place,{getLatLng:()=>L.latLng(center.lat,center.lng)});
+            });
+            areaPolygons.push(poly);
+        }
+
+        const marker=L.marker(markerLatLng,{
+            icon:createMarkerIcon(), title:place.name, opacity:isArea?0:1
+        }).addTo(map);
+        marker.on('click',()=>selectPlace(place,marker));
+        markers.push({marker,data:place,isArea});
+    });
+
+    if(markers.length>0)
+        map.fitBounds(L.featureGroup(markers.map(m=>m.marker)).getBounds(),{padding:[30,30]});
+    else map.setView([54.40,18.62],12);
+}
+
+function refreshMarkers(){
+    const y=document.querySelector('.year-filter.active')?.dataset.year||'all';
+    addMarkers(filterPlacesByYear(y));
+}
+
+// ============================================================
+//  FILTR LAT
+// ============================================================
+function filterPlacesByYear(year){
+    if(year==='all') return allPlaces;
+    return allPlaces.filter(p=>p.date&&new Date(p.date).getFullYear().toString()===year);
+}
+function setupYearFilterButtons(years){
+    const menu=document.getElementById('menu');
+    Array.from(menu.children).forEach(c=>{if(c.dataset.year&&c.dataset.year!=='all')menu.removeChild(c);});
+    years.sort((a,b)=>b-a).forEach(year=>{
+        const btn=document.createElement('div');
+        btn.className='menu-item year-filter'; btn.dataset.year=year; btn.textContent=year;
+        menu.insertBefore(btn,document.getElementById('quiz-btn'));
+        btn.addEventListener('click',function(){
+            document.querySelectorAll('.year-filter').forEach(b=>b.classList.remove('active'));
+            this.classList.add('active');
+            addMarkers(filterPlacesByYear(this.dataset.year));
+        });
+    });
+    const allBtn=menu.querySelector('[data-year="all"]');
+    if(allBtn){
+        allBtn.addEventListener('click',function(){
+            document.querySelectorAll('.year-filter').forEach(b=>b.classList.remove('active'));
+            this.classList.add('active'); addMarkers(allPlaces);
+        });
+        allBtn.classList.add('active');
+    }
+}
+
+// ============================================================
+//  PANEL INFO — obsługa wielu albumów
+// ============================================================
+const modal=document.getElementById("descriptionModal");
+document.getElementsByClassName("close")[0].onclick=()=>modal.style.display="none";
+window.onclick=e=>{if(e.target===modal)modal.style.display="none";};
+function openDescriptionModal(place){
+    document.getElementById('modalTitle').textContent=place.name;
+    document.getElementById('modalDescription').textContent=place.description;
+    modal.style.display="block";
+}
+
+function buildAlbumButtons(photoUrls){
+    if(!photoUrls||!photoUrls.length) return '';
+    if(photoUrls.length===1)
+        return `<a href="${photoUrls[0]}" target="_blank" class="btn btn-primary"><i class="fas fa-images"></i> Album</a>`;
+    return photoUrls.map((url,i)=>
+        `<a href="${url}" target="_blank" class="btn btn-album"><i class="fas fa-images"></i> Album ${i+1}</a>`
+    ).join('');
+}
+
+function updateInfoPanel(placeData){
+    const el=document.getElementById('info-content');
+    const hasLong=placeData.description&&placeData.description.length>100;
+    let descHTML='';
+    if(placeData.description){
+        descHTML=hasLong
+            ?`<div class="description">${placeData.description.substring(0,100)}...
+              <span class="read-more" onclick="openDescriptionModal(window.selectedPlace)">czytaj więcej</span></div>`
+            :`<div class="description">${placeData.description}</div>`;
+    }
+    const albumBtns=buildAlbumButtons(placeData.photoUrls);
+    const searchLink=`<a href="https://www.google.pl/search?q=${encodeURIComponent(placeData.name+' '+(placeData.date?new Date(placeData.date).getFullYear():''))} zdjęcia"
+        target="_blank" class="btn btn-secondary"><i class="fas fa-search"></i> Szukaj</a>`;
+    const badge=placeData.date?`<span class="date-badge">${placeData.date}</span>`:'';
+    el.innerHTML=`
+        <div class="place-info">
+            <div class="place-details">
+                <h3>${placeData.name} ${badge}</h3>${descHTML}
+            </div>
+            <div class="place-actions">${albumBtns}${searchLink}</div>
+        </div>`;
+}
+
+function highlightMarker(markerOrObj){
+    if(currentHighlight) map.removeLayer(currentHighlight);
+    const ll=markerOrObj.getLatLng();
+    currentHighlight=L.circle(ll,{className:'marker-highlight',radius:400}).addTo(map);
+    map.panTo(ll);
+}
+function selectPlace(placeData,marker){
+    selectedPlace=placeData; window.selectedPlace=placeData;
+    highlightMarker(marker); updateInfoPanel(placeData);
+}
+map.on('click',function(e){
+    if(quizActive) return;
+    let nearest=null,minD=Infinity;
+    markers.forEach(m=>{const d=e.latlng.distanceTo(m.marker.getLatLng());if(d<minD){minD=d;nearest=m;}});
+    if(nearest&&minD<=2000) selectPlace(nearest.data,nearest.marker);
+    else document.getElementById('info-content').innerHTML='<div><p>Brak markera w pobliżu.</p></div>';
+});
+
+// ============================================================
+//  OPCJE: kształt i kolor
+// ============================================================
+document.querySelectorAll('.shape-btn').forEach(btn=>{
+    btn.addEventListener('click',function(){
+        document.querySelectorAll('.shape-btn').forEach(b=>b.classList.remove('active'));
+        this.classList.add('active'); currentShape=this.dataset.shape; refreshMarkers();
+    });
+});
+document.querySelectorAll('.color-swatch').forEach(sw=>{
+    sw.addEventListener('click',function(){
+        document.querySelectorAll('.color-swatch').forEach(s=>s.classList.remove('active'));
+        this.classList.add('active'); currentColor=this.dataset.color; refreshMarkers();
+    });
+});
+
+// ============================================================
+//  QUIZ
+// ============================================================
+let quizActive=false, quizScore=0, quizTotal=0, quizHighlights=[];
+
+const quizOverlay=document.getElementById('quiz-overlay');
+const quizQuestion=document.getElementById('quiz-question');
+const quizOptions=document.getElementById('quiz-options');
+const quizFeedback=document.getElementById('quiz-feedback');
+const quizNext=document.getElementById('quiz-next');
+const quizScoreEl=document.getElementById('quiz-score');
+
+const QUIZ_COLORS=['#e74c3c','#3498db','#2ecc71'];
+
+function sample(arr,n){
+    const a=[...arr],res=[];
+    for(let i=0;i<n&&a.length;i++){const j=Math.floor(Math.random()*a.length);res.push(a.splice(j,1)[0]);}
+    return res;
+}
+
+function clearQuizHighlights(){
+    quizHighlights.forEach(l=>map.removeLayer(l)); quizHighlights=[];
+}
+
+function showQuizPlacesOnMap(places,revealDates=false){
+    clearQuizHighlights();
+    const bounds=[];
+    places.forEach((place,idx)=>{
+        const points=parseCoordsMulti(place.coords);
+        if(!points.length) return;
+        const center=calcCentroid(points), color=QUIZ_COLORS[idx];
+        const circle=L.circle([center.lat,center.lng],{
+            radius:700,color,weight:3,fillColor:color,fillOpacity:.35
+        }).addTo(map);
+        const label=revealDates?`${place.name}<br><b>${place.date}</b>`:place.name;
+        circle.bindTooltip(label,{permanent:true,direction:'top',opacity:.95});
+        quizHighlights.push(circle);
+        bounds.push([center.lat,center.lng]);
+    });
+    if(bounds.length>1) map.fitBounds(bounds,{padding:[80,80]});
+    else if(bounds.length===1) map.setView(bounds[0],13);
+}
+
+function nextQuizQuestion(){
+    clearQuizHighlights();
+    quizFeedback.textContent=''; quizNext.style.display='none';
+    const eligible=allPlaces.filter(p=>p.name&&p.date);
+    if(eligible.length<2){quizQuestion.textContent='Za mało miejsc z datami.';return;}
+
+    const count=Math.min(3,eligible.length);
+    const chosen=sample(eligible,count);
+    const sorted=[...chosen].sort((a,b)=>new Date(a.date)-new Date(b.date));
+
+    // Losuj typ pytania
+    const type=Math.random()<0.5?'earliest':'latest';
+    const correctAnswer=type==='earliest'?sorted[0]:sorted[sorted.length-1];
+
+    quizTotal++;
+    quizScoreEl.textContent=`Pytanie ${quizTotal} · Wynik: ${quizScore}/${quizTotal-1}`;
+    quizQuestion.innerHTML=type==='earliest'
+        ?`<strong>Które z tych miejsc odwiedziliście <u>najwcześniej</u>?</strong>`
+        :`<strong>Które z tych miejsc odwiedziliście <u>najpóźniej</u>?</strong>`;
+
+    quizOptions.innerHTML='';
+    const shuffled=[...chosen].sort(()=>Math.random()-0.5);
+    shuffled.forEach((place,idx)=>{
+        const btn=document.createElement('div');
+        btn.className='quiz-option';
+        btn.innerHTML=`<span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${QUIZ_COLORS[idx]};margin-right:8px;vertical-align:middle"></span>${place.name}`;
+        btn.addEventListener('click',()=>handleAnswer(place,correctAnswer,shuffled,type));
+        quizOptions.appendChild(btn);
+    });
+
+    showQuizPlacesOnMap(shuffled,false);
+}
+
+function handleAnswer(chosen,correct,shuffled,type){
+    const isCorrect=chosen.name===correct.name;
+    if(isCorrect) quizScore++;
+    const optBtns=quizOptions.querySelectorAll('.quiz-option');
+    optBtns.forEach((btn,i)=>{
+        const place=shuffled[i]; btn.style.pointerEvents='none';
+        if(place.name===correct.name) btn.classList.add('correct');
+        else if(place.name===chosen.name&&!isCorrect) btn.classList.add('wrong');
+        else btn.classList.add('reveal');
+    });
+    quizFeedback.innerHTML=isCorrect
+        ?`✅ Brawo! To było <strong>${correct.name}</strong> (${correct.date})`
+        :`❌ Nie tym razem. Prawidłowa odpowiedź: <strong>${correct.name}</strong> (${correct.date})`;
+    quizScoreEl.textContent=`Pytanie ${quizTotal} · Wynik: ${quizScore}/${quizTotal}`;
+    showQuizPlacesOnMap(shuffled,true); // odkryj daty na mapie
+    quizNext.style.display='inline-block';
+}
+
+function startQuiz(){
+    quizActive=true; quizScore=0; quizTotal=0;
+    quizOverlay.classList.add('visible');
+    document.getElementById('quiz-btn').classList.add('active');
+    nextQuizQuestion();
+}
+function closeQuiz(){
+    quizActive=false; quizOverlay.classList.remove('visible');
+    document.getElementById('quiz-btn').classList.remove('active');
+    clearQuizHighlights();
+    if(markers.length>0) map.fitBounds(L.featureGroup(markers.map(m=>m.marker)).getBounds(),{padding:[30,30]});
+}
+
+document.getElementById('quiz-btn').addEventListener('click',()=>quizActive?closeQuiz():startQuiz());
+document.getElementById('quiz-close').addEventListener('click',closeQuiz);
+quizNext.addEventListener('click',nextQuizQuestion);
+
+// ============================================================
+//  INIT
+// ============================================================
+(async function init(){
+    try {
+        const places=await fetchGoogleSheetsData();
+        if(!places.length) throw new Error("Brak danych z arkusza");
+        allPlaces=places;
+        const years=[...new Set(places.map(p=>new Date(p.date).getFullYear().toString()))];
+        setupYearFilterButtons(years);
+        addMarkers(allPlaces);
+        document.getElementById('info-content').innerHTML=
+            `<p>Kliknij na marker lub mapę, aby zobaczyć informacje o miejscu.</p>`;
+    } catch(e){
+        console.error("Błąd:",e);
+        document.getElementById('info-content').innerHTML=`<p>Błąd ładowania: ${e.message}</p>`;
+    }
+})();
+</script>
+</body>
+</html>
