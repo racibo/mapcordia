@@ -1782,7 +1782,10 @@ function statsDrawMap(mode,year){
     (details?'<ol style="padding-left:20px;margin:8px 0;max-height:240px;overflow:auto">'+details+'</ol>':'<p>Brak wpisów z punktami GPS w tym kraju. Sam zasięg obszaru wizyty nie jest zaliczany.</p>');
   }
   if(count){
-   const center=layer.getBounds().getCenter();
+   const countryGps=mode==='countries'?countryMatches.flatMap(item=>item.points):[];
+   // Etykietę kraju kotwiczymy przy rzeczywistym GPS, a nie środku geometrii.
+   // Środek wielokąta Norwegii wypada daleko od odwiedzanych miejsc (często w morzu).
+   const center=countryGps.length?L.latLng(countryGps[0].lat,countryGps[0].lng):layer.getBounds().getCenter();
    const label=L.marker(center,{interactive:mode==='countries',icon:L.divIcon({className:'stats-map-count',html:'<span>'+count+'</span>',iconSize:[34,24],iconAnchor:[17,12]})}).addTo(map);
    if(mode==='countries'){
     label.bindTooltip('<b>'+statsEscape(name)+'</b><br>Wpisy wizyt z GPS: '+count);
