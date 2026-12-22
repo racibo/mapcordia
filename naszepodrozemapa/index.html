@@ -831,7 +831,7 @@ function showQuizPlacesOnMap(places, showDetails = false){
         const m = L.marker([center.lat,center.lng], {icon: markerIcon}).addTo(map);
         
         if(showDetails) {
-            let label = `<b>${place.name}</b><br>${place.date}`;
+            let label = `<b>${place.displayName || place.name}</b><br>${place.date}`;
             m.bindTooltip(label, {
                 permanent: true, direction: 'top', offset: [0, -10], className: 'quiz-tooltip'
             }).openTooltip();
@@ -882,7 +882,7 @@ function nextQuizQuestion(){
         const chosenWrong = sample(wrongYears, actualOptionsCount - 1);
         const options = [correctYear, ...chosenWrong].sort(() => Math.random() - 0.5);
 
-        quizQuestion.innerHTML=`<strong>W którym roku odwiedziliście to miejsce:<br><span style="color:#3498db">${targetPlace.name}</span>?</strong>`;
+        quizQuestion.innerHTML=`<strong>W którym roku odwiedziliście to miejsce:<br><span style="color:#3498db">${targetPlace.displayName || targetPlace.name}</span>?</strong>`;
         
         options.forEach(opt => {
             const btn=document.createElement('div');
@@ -932,20 +932,20 @@ function nextQuizQuestion(){
 }
 
 function handlePlaceAnswer(chosenPlace, correctPlace, allOptions){
-    const isCorrect = (chosenPlace.name === correctPlace.name);
+    const isCorrect = (chosenPlace.recordId != null && correctPlace.recordId != null) ? chosenPlace.recordId === correctPlace.recordId : chosenPlace.name === correctPlace.name;
     
     let detailsHTML = allOptions.map((p, idx) => {
-        let icon = (p.name === correctPlace.name) ? '✅' : ((p.name === chosenPlace.name && !isCorrect) ? '❌' : '');
+        let icon = ((p.recordId != null && correctPlace.recordId != null) ? p.recordId === correctPlace.recordId : p.name === correctPlace.name) ? '✅' : (((p.recordId != null && chosenPlace.recordId != null) ? p.recordId === chosenPlace.recordId : p.name === chosenPlace.name) && !isCorrect) ? '❌' : '';
         return `
             <div style="font-size:13px; margin-bottom:4px;">
-               <span style="color:${QUIZ_COLORS[idx % QUIZ_COLORS.length]}">●</span> <b>${p.name}</b> ${icon}<br>
+               <span style="color:${QUIZ_COLORS[idx % QUIZ_COLORS.length]}">●</span> <b>${p.displayName || p.name}</b> ${icon}<br>
                <span style="color:#bdc3c7; font-size:11px; margin-left:14px;">Data: ${p.date}</span>
             </div>`;
     }).join('');
 
     const feedback = isCorrect 
-        ? `<span style="color:#2ecc71; font-weight:bold;">Dobrze!</span> To było ${correctPlace.name}.`
-        : `<span style="color:#e74c3c; font-weight:bold;">Pudło.</span> Prawidłowo: ${correctPlace.name}.`;
+        ? `<span style="color:#2ecc71; font-weight:bold;">Dobrze!</span> To było ${correctPlace.displayName || correctPlace.name}.`
+        : `<span style="color:#e74c3c; font-weight:bold;">Pudło.</span> Prawidłowo: ${correctPlace.displayName || correctPlace.name}.`;
 
     finishAnswer(isCorrect, feedback, detailsHTML, allOptions);
 }
@@ -955,7 +955,7 @@ function handleYearAnswer(chosenYear, correctYear, targetPlace){
     
     let detailsHTML = `
         <div style="font-size:13px; margin-bottom:4px;">
-            <b>${targetPlace.name}</b><br>
+            <b>${targetPlace.displayName || targetPlace.name}</b><br>
             Prawidłowa data wizyty: <span style="color:#3498db">${targetPlace.date}</span>
         </div>`;
 
