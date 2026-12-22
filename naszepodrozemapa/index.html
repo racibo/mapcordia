@@ -101,6 +101,7 @@
         #stats-panel.visible { display:block; animation:statsFadeIn .25s ease-out; }
         #stats-panel[data-view="map"] { max-height:155px; }
         #stats-panel[data-view="numbers"] { max-height:58vh; }
+        #stats-panel[data-view="numbers"] .stats-map-controls, #stats-panel[data-view="numbers"] .stats-map-note { display:none; }
         .stats-toolbar { display:grid; gap:9px; }
         .stats-view-switch { display:flex; gap:6px; }
         .stats-view-btn { border:1px solid #64788b; border-radius:7px; background:#34495e; color:#ecf0f1; padding:7px 12px; cursor:pointer; font-weight:600; }
@@ -1724,7 +1725,7 @@ async function renderTravelStats(){
  if(years.length){fromSelect.value=years[0];toSelect.value=years[years.length-1];}
  const filterAnnualRows=()=>{const from=Number(fromSelect.value||years[0]),to=Number(toSelect.value||years[years.length-1]),min=Math.min(from,to),max=Math.max(from,to);document.querySelectorAll('#stats-year-tags .stats-year-row').forEach(row=>{const year=Number(row.dataset.year);row.style.display=year>=min&&year<=max?'grid':'none';});};
  fromSelect.addEventListener('change',filterAnnualRows);toSelect.addEventListener('change',filterAnnualRows);filterAnnualRows();
- document.querySelectorAll('[data-stats-view]').forEach(button=>button.addEventListener('click',()=>{const view=button.dataset.statsView;panel.dataset.view=view;document.getElementById('stats-numbers-view').hidden=view!=='numbers';document.querySelectorAll('[data-stats-view]').forEach(item=>item.classList.toggle('active',item===button));if(view==='numbers')stopStatsYearAnimation();}));
+ document.querySelectorAll('[data-stats-view]').forEach(button=>button.addEventListener('click',()=>{const view=button.dataset.statsView;panel.dataset.view=view;document.getElementById('stats-numbers-view').hidden=view!=='numbers';document.querySelectorAll('[data-stats-view]').forEach(item=>item.classList.toggle('active',item===button));if(view==='numbers'){stopStatsYearAnimation();clearStatsMap();}else updateMap();}));
 }
 document.getElementById('stats-btn').addEventListener('click',async()=>{
     const panel=document.getElementById('stats-panel');
