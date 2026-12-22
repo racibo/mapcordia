@@ -1771,21 +1771,28 @@ function statsDrawMap(mode,year){
    fillOpacity:macro?(count?.48+.28*(count/max):.035):(count?.10+.36*(count/max):.025)
   }}).addTo(map);
   const countryMatches=mode==='countries'?records.map(place=>({place,points:parseCoordsMulti(place.coords||'').filter(point=>quizCountryAt(point)===name)})).filter(item=>item.points.length):[];
+  let countryPopupContent='';
+  if(mode==='countries'){
+   const details=countryMatches.map(item=>{
+    const place=item.place,when=place.date||'bez daty';
+    const coords=item.points.map(point=>point.lat.toFixed(6)+', '+point.lng.toFixed(6)).join('; ');
+    return '<li><b>'+statsEscape(place.displayName||place.name||'Bez nazwy')+'</b> <small>('+statsEscape(when)+')</small><br><small>GPS: '+statsEscape(coords)+'</small></li>';
+   }).join('');
+   countryPopupContent='<b>'+statsEscape(name)+' — '+countryMatches.length+' wpisów z GPS</b>'+
+    (details?'<ol style="padding-left:20px;margin:8px 0;max-height:240px;overflow:auto">'+details+'</ol>':'<p>Brak wpisów z punktami GPS w tym kraju. Sam zasięg obszaru wizyty nie jest zaliczany.</p>');
+  }
   if(count){
    const center=layer.getBounds().getCenter();
-   const label=L.marker(center,{interactive:false,icon:L.divIcon({className:'stats-map-count',html:'<span>'+count+'</span>',iconSize:[34,24],iconAnchor:[17,12]})}).addTo(map);
+   const label=L.marker(center,{interactive:mode==='countries',icon:L.divIcon({className:'stats-map-count',html:'<span>'+count+'</span>',iconSize:[34,24],iconAnchor:[17,12]})}).addTo(map);
+   if(mode==='countries'){
+    label.bindTooltip('<b>'+statsEscape(name)+'</b><br>Wpisy wizyt z GPS: '+count);
+    label.on('click',event=>L.popup({maxWidth:360}).setLatLng(event.latlng).setContent(countryPopupContent).openOn(map));
+   }
    statsMapLayers.push(label);
    layer.bindTooltip('<b>'+statsEscape(name)+'</b><br>Wpisy wizyt z GPS: '+count,{sticky:true});
   }else layer.bindTooltip('<b>'+statsEscape(name)+'</b><br>Brak zapisanych punktów GPS',{sticky:true});
   if(mode==='countries'){
-   const details=countryMatches.map(item=>{
-    const place=item.place,when=place.date||'bez daty';
-    const coords=item.points.map(point=>point.lat.toFixed(5)+', '+point.lng.toFixed(5)).join('; ');
-    return '<li><b>'+statsEscape(place.displayName||place.name||'Bez nazwy')+'</b> <small>('+statsEscape(when)+')</small><br><small>GPS: '+statsEscape(coords)+'</small></li>';
-   }).join('');
-   const popupContent='<b>'+statsEscape(name)+' — '+countryMatches.length+' wpisów z GPS</b>'+
-    (details?'<ol style="padding-left:20px;margin:8px 0;max-height:240px;overflow:auto">'+details+'</ol>':'<p>Brak wpisów z punktami GPS w tym kraju. Sam zasięg obszaru wizyty nie jest zaliczany.</p>');
-   layer.on('click',event=>L.popup({maxWidth:360}).setLatLng(event.latlng).setContent(popupContent).openOn(map));
+   layer.on('click',event=>L.popup({maxWidth:360}).setLatLng(event.latlng).setContent(countryPopupContent).openOn(map));
   }
   layers.push(layer);statsMapLayers.push(layer);
  });
@@ -1982,6 +1989,7 @@ function statsOpenMapView(mode,year,drawStandard,drawRegions){
  const render=async()=>{
   const selectedYear=yearControl.value;
   if(mode==='regions')await drawRegions(selectedYear);else drawStandardForMode(mode,selectedYear);
+  statsUpdateBreakdown(selectedYear);
   document.getElementById('stats-map-view-unit').textContent=mode==='regions'?'Jednostka: wpisy wizyt przypisane do regionu':'Jednostka: wpisy wizyt z GPS w obszarze';
   setTimeout(()=>map.invalidateSize(),100);
  };
