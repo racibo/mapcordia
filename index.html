@@ -1677,7 +1677,7 @@ let statsMapLayers=[],statsYearAnimationTimer=null;
 function stopStatsYearAnimation(){if(statsYearAnimationTimer!==null){clearInterval(statsYearAnimationTimer);statsYearAnimationTimer=null;}const button=document.getElementById('stats-year-play');if(button)button.textContent='▶ Animuj lata';}
 function clearStatsMap(){statsMapLayers.forEach(layer=>{if(map.hasLayer(layer))map.removeLayer(layer);});statsMapLayers=[];}
 function statsFeatureName(feature,mode){return mode==='voivodeships'?quizVoivodeshipName(feature):mode==='countries'?quizCountryFeatureName(feature):mode==='macroregions'?quizMacroregionName(feature):'';}
-function statsRecordsForYear(year){return allPlaces.filter(place=>year==='all'||getPlaceDates(place).some(value=>getDateYear(value)===year));}
+function statsRecordsForYear(year){return allPlaces.filter(place=>(year==='all'||getPlaceDates(place).some(value=>getDateYear(value)===year))&&(currentEventFilter==='all'||getPlaceEvents(place).some(tag=>tag.toLocaleLowerCase('pl-PL')===String(currentEventFilter).toLocaleLowerCase('pl-PL'))));}
 function statsAreaCounts(records,mode){
  const counts=new Map();
  records.forEach(place=>{
@@ -1692,7 +1692,8 @@ function statsAreaCounts(records,mode){
 }
 function statsDrawMap(mode,year){
  clearStatsMap();
- const counts=statsAreaCounts(statsRecordsForYear(year),mode);
+ const records=statsRecordsForYear(year);
+ const counts=statsAreaCounts(records,mode);
  const features=mode==='voivodeships'?quizVoivodeships:mode==='countries'?quizCountries.filter(feature=>counts.has(statsFeatureName(feature,mode))):quizMacroregions;
  const max=Math.max(1,...counts.values()),layers=[];
  (features||[]).forEach(feature=>{
@@ -1710,6 +1711,11 @@ function statsDrawMap(mode,year){
    const label=L.marker(center,{interactive:false,icon:L.divIcon({className:'stats-map-count',html:'<span>'+count+'</span>',iconSize:[34,24],iconAnchor:[17,12]})}).addTo(map);
    statsMapLayers.push(label);
    layer.bindTooltip('<b>'+statsEscape(name)+'</b><br>Wpisy wizyt: '+count,{sticky:true});
+   if(mode==='countries'){
+    const matches=records.filter(place=>parseCoordsMulti(place.coords||'').some(point=>quizCountryAt(point)===name));
+    const details=matches.map(place=>'<li>'+statsEscape(place.displayName||place.name||'Bez nazwy')+' <small>('+parseCoordsMulti(place.coords||'').filter(point=>quizCountryAt(point)===name).map(point=>point.lat.toFixed(5)+', '+point.lng.toFixed(5)).join('; ')+')</small></li>').join('');
+    layer.bindPopup('<b>'+statsEscape(name)+' — '+count+' wpisów</b><ol style="padding-left:20px;margin:8px 0">'+details+'</ol>');
+   }
   }else layer.bindTooltip('<b>'+statsEscape(name)+'</b><br>Brak zapisanych wizyt',{sticky:true});
   layers.push(layer);statsMapLayers.push(layer);
  });
