@@ -880,7 +880,27 @@ const QUIZ_COUNTRY_NAMES={
 'Armenia':'Armenia','Azerbaijan':'Azerbejdżan','Moldova':'Mołdawia','Kosovo':'Kosowo',
 'Japan':'Japonia','China':'Chiny','Thailand':'Tajlandia','Vietnam':'Wietnam','India':'Indie',
 'Egypt':'Egipt','Morocco':'Maroko','Tunisia':'Tunezja','Canada':'Kanada','Mexico':'Meksyk',
-'Brazil':'Brazylia','Argentina':'Argentyna','Australia':'Australia','New Zealand':'Nowa Zelandia'
+'Brazil':'Brazylia','Argentina':'Argentyna','Australia':'Australia','New Zealand':'Nowa Zelandia',
+'Afghanistan':'Afganistan','Algeria':'Algieria','Angola':'Angola','Bangladesh':'Bangladesz','Bolivia':'Boliwia',
+'Botswana':'Botswana','Cambodia':'Kambodża','Cameroon':'Kamerun','Chile':'Chile','Colombia':'Kolumbia',
+'Costa Rica':'Kostaryka','Cuba':'Kuba','Dominican Republic':'Dominikana','Ecuador':'Ekwador','Ethiopia':'Etiopia',
+'Ghana':'Ghana','Indonesia':'Indonezja','Iran':'Iran','Iraq':'Irak','Israel':'Izrael','Jamaica':'Jamajka',
+'Jordan':'Jordania','Kazakhstan':'Kazachstan','Kenya':'Kenia','Kuwait':'Kuwejt','Lebanon':'Liban',
+'Libya':'Libia','Malaysia':'Malezja','Mongolia':'Mongolia','Nepal':'Nepal','Nigeria':'Nigeria',
+'North Korea':'Korea Północna','South Korea':'Korea Południowa','Pakistan':'Pakistan','Panama':'Panama',
+'Paraguay':'Paragwaj','Peru':'Peru','Philippines':'Filipiny','Qatar':'Katar','Saudi Arabia':'Arabia Saudyjska',
+'Senegal':'Senegal','Singapore':'Singapur','South Africa':'Republika Południowej Afryki','Sri Lanka':'Sri Lanka',
+'Sudan':'Sudan','Syria':'Syria','Taiwan':'Tajwan','Tanzania':'Tanzania','Uganda':'Uganda',
+'United Arab Emirates':'Zjednoczone Emiraty Arabskie','Uruguay':'Urugwaj','Uzbekistan':'Uzbekistan',
+'Venezuela':'Wenezuela','Yemen':'Jemen','Zimbabwe':'Zimbabwe','Democratic Republic of the Congo':'Demokratyczna Republika Konga',
+'Republic of the Congo':'Republika Konga','Ivory Coast':'Wybrzeże Kości Słoniowej','Côte d’Ivoire':'Wybrzeże Kości Słoniowej',
+'The Gambia':'Gambia','Gambia':'Gambia','The Bahamas':'Bahamy','Bahamas':'Bahamy','Trinidad and Tobago':'Trynidad i Tobago',
+'Papua New Guinea':'Papua-Nowa Gwinea','Fiji':'Fidżi','Laos':'Laos','Myanmar':'Mjanma','Burma':'Birma',
+'Brunei':'Brunei','Oman':'Oman','Bahrain':'Bahrajn','Maldives':'Malediwy','Mauritius':'Mauritius',
+'Madagascar':'Madagaskar','Mozambique':'Mozambik','Namibia':'Namibia','Zambia':'Zambia','Rwanda':'Rwanda',
+'Burundi':'Burundi','Mali':'Mali','Niger':'Niger','Chad':'Czad','Somalia':'Somalia','Eritrea':'Erytrea',
+'North Cyprus':'Cypr Północny','Vatican':'Watykan','Holy See':'Watykan','Andorra':'Andora',
+'Monaco':'Monako','San Marino':'San Marino','Liechtenstein':'Liechtenstein'
 };
 function quizCountryAt(p){const f=quizCountries.find(x=>quizPointInGeometry([p.lng,p.lat],x.geometry));if(!f)return '';const raw=f.properties.ADMIN||f.properties.NAME||'';return QUIZ_COUNTRY_NAMES[raw]||raw;}
 function quizVoivodeshipAt(p){const f=quizVoivodeships.find(x=>quizPointInGeometry([p.lng,p.lat],x.geometry));return f?(f.properties.nazwaJednostki||f.properties.NAZWA||f.properties.nazwa||''):'';}
