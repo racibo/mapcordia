@@ -908,7 +908,7 @@ const QUIZ_COUNTRY_NAMES={
 'North Cyprus':'Cypr Północny','Vatican':'Watykan','Holy See':'Watykan','Andorra':'Andora',
 'Monaco':'Monako','San Marino':'San Marino','Liechtenstein':'Liechtenstein'
 };
-function quizCountryAt(p){const f=quizCountries.find(x=>quizPointInGeometry([p.lng,p.lat],x.geometry));if(!f)return '';const raw=f.properties.ADMIN||f.properties.NAME||'';return QUIZ_COUNTRY_NAMES[raw]||raw;}
+function quizCountryAt(p){const point=[p.lng,p.lat],f=quizCountries.find(x=>quizPointInGeometry(point,x.geometry));if(!f)return '';const polys=f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates||[];let d=Infinity;polys.forEach(poly=>(poly||[]).forEach(r=>d=Math.min(d,quizDistanceToRingMeters(point,r))));if(d<5000)return '';const raw=f.properties.ADMIN||f.properties.NAME||'';return QUIZ_COUNTRY_NAMES[raw]||raw;}
 function quizVoivodeshipAt(p){const f=quizVoivodeships.find(x=>quizPointInGeometry([p.lng,p.lat],x.geometry));return f?(f.properties.nazwaJednostki||f.properties.NAZWA||f.properties.nazwa||''):'';}
 function quizParseCSV(t){const out=[];let row=[],v='',q=false;for(let i=0;i<t.length;i++){const c=t[i];if(q){if(c==='"'&&t[i+1]==='"'){v+='"';i++;}else if(c==='"')q=false;else v+=c;}else if(c==='"'&&!v)q=true;else if(c===','){row.push(v);v='';}else if(c==='\n'||c==='\r'){if(c==='\r'&&t[i+1]==='\n')i++;row.push(v);if(row.some(x=>x.trim()))out.push(row);row=[];v='';}else v+=c;}if(v||row.length){row.push(v);if(row.some(x=>x.trim()))out.push(row);}return out;}
 async function quizFetchFeatures(url){const r=await fetch(url);if(!r.ok)throw Error('HTTP '+r.status);const j=await r.json();return j.features||[];}
