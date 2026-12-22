@@ -932,7 +932,7 @@ async function nextQuizQuestion(){
         const getArea=kind==='region'?quizRegionAt:quizVoivodeshipAt;
         const located=dated.map(place=>({place,area:parseCoordsMulti(place.coords).map(getArea).find(Boolean)||''})).filter(x=>x.area);
         const areas=[...new Set(located.map(x=>x.area))];
-        if(areas.length<2){quizTotal--;return nextQuizQuestion();}
+        if(areas.length<2){quizTotal--;return nextClassicQuizQuestion();}
         const answer=areas[Math.floor(Math.random()*areas.length)];
         const opts=[answer,...sample(areas.filter(x=>x!==answer),Math.min(2,areas.length-1))].map(x=>({value:x,label:x}));
         quizCustomOptions(kind==='region'?'W którym regionie Polski byliście?':'W którym województwie Polski byliście?',opts,answer,'<div>Poprawna odpowiedź: <b>'+answer+'</b></div>');
@@ -948,7 +948,7 @@ async function nextQuizQuestion(){
         showQuizPlacesOnMap([target.place,...later.slice(0,2).map(x=>x.place)],false);return;
     }
     const trips=quizForeignTrips();
-    if(!trips.length){quizTotal--;return nextQuizQuestion();}
+    if(!trips.length){quizTotal--;return nextClassicQuizQuestion();}
     if(kind==='foreign-latest'){
         const last=trips[trips.length-1];
         const correct=String(last.startDate);
@@ -958,7 +958,7 @@ async function nextQuizQuestion(){
         showQuizPlacesOnMap(last.visits.map(v=>v.place),false);return;
     }
     const between=[];for(let i=0;i<trips.length-2;i++){const middle=trips[i+1];const before=trips[i],after=trips[i+2];middle.countries.forEach(c=>between.push({middle,before,after,country:c}));}
-    if(!between.length){quizTotal--;return nextQuizQuestion();}
+    if(!between.length){quizTotal--;return nextClassicQuizQuestion();}
     const item=between[Math.floor(Math.random()*between.length)];
     const countries=[...new Set(trips.flatMap(t=>t.countries))];
     const opts=[item.country,...sample(countries.filter(c=>c!==item.country),Math.min(2,countries.length-1))].map(x=>({value:x,label:x}));
