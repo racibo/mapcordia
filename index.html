@@ -657,12 +657,18 @@ function addMarkers(places) {
     });
 
     groups.forEach((records, groupName) => {
-        const primaryRecords = records.filter(record => !record.subName);
+        // Główne wpisy pobieramy z wybranego roku, ale nie odcinamy ich
+        // filtrem kategorii: jeśli tag ma tylko wpis pomocniczy, jego obszar
+        // nadal musi być zakotwiczony w centralnym miejscu.
+        const primaryRecords = allPlaces.filter(record =>
+            record.name === groupName &&
+            !record.subName &&
+            (currentYearFilter === 'all' || getPlaceDates(record).some(value => getDateYear(value) === currentYearFilter))
+        );
         const helperRecords = records.filter(record => !!record.subName);
 
-        // Główny marker pochodzi z wpisu bez dwukropka. Gdy takiego wpisu
-        // brakuje w wybranym zestawie, zachowujemy widoczność grupy,
-        // wykorzystując pierwszy dostępny zapis jako punkt centralny.
+        // Gdy brak wpisu głównego w tym roku, zachowujemy widoczność grupy
+        // i używamy pierwszego pasującego wpisu jako punktu centralnego.
         const centerRecords = primaryRecords.length ? primaryRecords : records.slice(0, 1);
         const centerPoints = centerRecords.flatMap(record => parseCoordsMulti(record.coords));
         const helperPoints = helperRecords.flatMap(record => parseCoordsMulti(record.coords));
