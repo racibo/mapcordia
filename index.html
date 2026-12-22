@@ -279,7 +279,27 @@
             <input id="quiz-date-share" type="range" min="0" max="100" step="5" value="25">
             <span class="quiz-setting-value" id="quiz-date-share-value">25%</span>
         </div>
-        <div style="font-size:11px;color:#bdc3c7;margin-top:6px">Ustawienie określa orientacyjny udział pytań o kolejność, rok i daty wycieczek. Zmiana zapisuje się automatycznie.</div>
+        <div style="font-size:11px;color:#bdc3c7;margin-top:6px">Udział pytań chronologicznych. Pozostałe pytania losowane są z włączonych kategorii.</div>
+        <div style="font-weight:700;margin:14px 0 7px">Kategorie pytań</div>
+        <div id="quiz-category-settings" style="display:flex;flex-wrap:wrap;gap:8px 18px;font-size:13px">
+            <label><input type="checkbox" data-quiz-category="regions" checked> Regiony</label>
+            <label><input type="checkbox" data-quiz-category="macroregions" checked> Makroregiony przyrodnicze</label>
+            <label><input type="checkbox" data-quiz-category="voivodeships" checked> Województwa</label>
+            <label><input type="checkbox" data-quiz-category="countries" checked> Kraje</label>
+            <label><input type="checkbox" data-quiz-category="chronology" checked> Chronologia i daty</label>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;font-size:13px">
+            <label for="quiz-priority-category">Co ma pojawiać się częściej?</label>
+            <select id="quiz-priority-category" class="menu-select">
+                <option value="none">Bez priorytetu – losowo</option>
+                <option value="regions">Regiony</option>
+                <option value="macroregions">Makroregiony przyrodnicze</option>
+                <option value="voivodeships">Województwa</option>
+                <option value="countries">Kraje</option>
+                <option value="chronology">Chronologia i daty</option>
+            </select>
+        </div>
+        <div style="font-size:11px;color:#bdc3c7;margin-top:6px">Priorytet zwiększa szansę wylosowania danej kategorii. Zmiany zapisują się automatycznie.</div>
     </section>
     <section id="stats-panel" aria-live="polite">
         <div class="loader"><i class="fas fa-chart-pie"></i> Statystyki pojawią się po załadowaniu danych.</div>
@@ -1130,7 +1150,7 @@ function quizMacroregionAt(point){
 }
 function quizVoivodeshipName(f){const p=f&&f.properties||{};return p.nazwaJednostki||p.NAZWA||p.nazwa||'';}
 function quizCountryFeatureName(f){const p=f&&f.properties||{},raw=p.ADMIN||p.NAME||'';return QUIZ_COUNTRY_NAMES[raw]||raw;}
-function showQuizGeometries(features,names,getName){const wanted=new Set((names||[]).map(x=>String(x).toLocaleLowerCase('pl-PL')));(features||[]).filter(f=>wanted.has(String(getName(f)||'').toLocaleLowerCase('pl-PL'))).forEach(f=>{const c=quizRegionColor(getName(f)),layer=L.geoJSON(f,{style:{color:c,weight:2,opacity:.95,dashArray:'5,3',fillColor:c,fillOpacity:.10}}).addTo(map);quizHighlights.push(layer);});const layers=quizHighlights.filter(x=>x.getBounds&&x.getBounds().isValid());if(layers.length)map.fitBounds(L.featureGroup(layers).getBounds(),{padding:[35,35],maxZoom:7});}
+function showQuizGeometries(features,names,getName){const wanted=new Set((names||[]).map(x=>String(x).toLocaleLowerCase('pl-PL')));(features||[]).filter(f=>wanted.has(String(getName(f)||'').toLocaleLowerCase('pl-PL'))).forEach(f=>{const c=quizRegionColor(getName(f)),layer=L.geoJSON(f,{style:{color:'#17212b',weight:4,opacity:1,lineCap:'round',lineJoin:'round',fillColor:c,fillOpacity:.16}}).addTo(map);quizHighlights.push(layer);});const layers=quizHighlights.filter(x=>x.getBounds&&x.getBounds().isValid());if(layers.length)map.fitBounds(L.featureGroup(layers).getBounds(),{padding:[35,35],maxZoom:7});}
 function showQuizAnswerVoivodeships(names){showQuizGeometries(quizVoivodeships,names,quizVoivodeshipName);}
 function showQuizAnswerMacroregions(names){showQuizGeometries(quizMacroregions,names,quizMacroregionName);}
 function showQuizAnswerCountries(names){showQuizGeometries(quizCountries,names,quizCountryFeatureName);}
@@ -1149,6 +1169,9 @@ let quizDateQuestionShare=(()=>{
     try{const raw=localStorage.getItem('quizDateQuestionShare');if(raw===null)return 25;const saved=Number(raw);return Number.isFinite(saved)?Math.max(0,Math.min(100,saved)):25;}
     catch(_){return 25;}
 })();
+const QUIZ_CATEGORY_DEFAULTS={regions:true,macroregions:true,voivodeships:true,countries:true,chronology:true};
+let quizEnabledCategories=(()=>{try{return {...QUIZ_CATEGORY_DEFAULTS,...JSON.parse(localStorage.getItem('quizEnabledCategories')||'{}')};}catch(_){return {...QUIZ_CATEGORY_DEFAULTS};}})();
+let quizPriorityCategory=(()=>{try{return localStorage.getItem('quizPriorityCategory')||'none';}catch(_){return 'none';}})();
 
 const quizOverlay=document.getElementById('quiz-overlay');
 const quizQuestion=document.getElementById('quiz-question');
@@ -1213,17 +1236,21 @@ async function nextQuizQuestion(){
     await loadQuizGeography();
     quizOptions.innerHTML='';
     document.getElementById('quiz-next-map').classList.remove('visible');
-    const dateTypes=['classic-date'];
-    if(quizCountries.length)dateTypes.push('foreign-latest','foreign-between');
-    const geographyTypes=[];
-    if(quizVoivodeships.length)geographyTypes.push('voivodeship','voivodeship-return','voivodeship-presence');
-    if(quizRegions.length)geographyTypes.push('region-presence');
-    if(quizMacroregions.length)geographyTypes.push('macroregion-presence');
-    if(!dateTypes.length&&!geographyTypes.length){nextClassicQuizQuestion();return;}
-    const pool=dateTypes.length&&geographyTypes.length
-        ? (Math.random()<quizDateQuestionShare/100?dateTypes:geographyTypes)
-        : (dateTypes.length?dateTypes:geographyTypes);
-    const kind=pool[Math.floor(Math.random()*pool.length)];
+    const quizPools={
+        chronology:quizEnabledCategories.chronology?['classic-date']:[],
+        regions:quizEnabledCategories.regions&&quizRegions.length?['region','region-presence']:[],
+        macroregions:quizEnabledCategories.macroregions&&quizMacroregions.length?['macroregion-presence']:[],
+        voivodeships:quizEnabledCategories.voivodeships&&quizVoivodeships.length?['voivodeship','voivodeship-return','voivodeship-presence']:[],
+        countries:quizEnabledCategories.countries&&quizCountries.length?['foreign-latest','foreign-between']:[]
+    };
+    const activeCategories=Object.keys(quizPools).filter(category=>quizPools[category].length);
+    if(!activeCategories.length){quizQuestion.textContent='Włącz przynajmniej jedną kategorię pytań w ustawieniach.';quizOverlay.classList.add('visible');return;}
+    const chronologyAvailable=activeCategories.includes('chronology'),otherCategories=activeCategories.filter(category=>category!=='chronology');
+    let category;
+    if(chronologyAvailable&&otherCategories.length)category=Math.random()<quizDateQuestionShare/100?'chronology':otherCategories[Math.floor(Math.random()*otherCategories.length)];
+    else category=activeCategories[Math.floor(Math.random()*activeCategories.length)];
+    if(activeCategories.includes(quizPriorityCategory)&&Math.random()<0.35)category=quizPriorityCategory;
+    const pool=quizPools[category],kind=pool[Math.floor(Math.random()*pool.length)];
     if(kind==='classic-date'){nextClassicQuizQuestion();return;}
     clearQuizHighlights();quizOverlay.classList.add('visible');quizTotal++;
     quizScoreEl.textContent='Pytanie '+quizTotal+' · Twój wynik: '+quizScore+'/'+(quizTotal-1);
@@ -1326,7 +1353,9 @@ async function nextQuizQuestion(){
                 const answerDetails=yes
                     ? '<div><b>Prawidłowa odpowiedź: Tak.</b> Późniejsza wizyta: '+later[0].place.date+'.</div><div>Województwo: <b>'+target.area+'</b> · pierwsza wizyta: '+target.place.date+'</div>'
                     : '<div><b>Prawidłowa odpowiedź: Nie.</b> Nie ma późniejszej wizyty w tym województwie.</div><div>Województwo: <b>'+target.area+'</b> · wizyta: '+target.place.date+'</div>';
-                finishAnswer((a.value==='yes')===yes,answerDetails,answerDetails,[target.place,...laterPlaces],[],[target.area]);
+                const isCorrect=(a.value==='yes')===yes;
+                const feedback=isCorrect?'<span style="color:#2ecc71;font-weight:bold">Dobrze!</span> Poprawna odpowiedź: <b>'+(yes?'Tak':'Nie')+'</b>.':'<span style="color:#e74c3c;font-weight:bold">Nie tym razem.</span> Poprawna odpowiedź: <b>'+(yes?'Tak':'Nie')+'</b>.';
+                finishAnswer(isCorrect,feedback,answerDetails,[target.place,...laterPlaces],[],[target.area]);
             });
             quizOptions.appendChild(b);
         });
@@ -1649,6 +1678,8 @@ quizDateShareInput.addEventListener('input',()=>{
     quizDateShareValue.textContent=quizDateQuestionShare+'%';
     try{localStorage.setItem('quizDateQuestionShare',String(quizDateQuestionShare));}catch(_){}
 });
+document.querySelectorAll('[data-quiz-category]').forEach(input=>{const category=input.dataset.quizCategory;input.checked=!!quizEnabledCategories[category];input.addEventListener('change',()=>{quizEnabledCategories[category]=input.checked;try{localStorage.setItem('quizEnabledCategories',JSON.stringify(quizEnabledCategories));}catch(_){}});});
+const quizPrioritySelect=document.getElementById('quiz-priority-category');quizPrioritySelect.value=quizPriorityCategory;quizPrioritySelect.addEventListener('change',()=>{quizPriorityCategory=quizPrioritySelect.value;try{localStorage.setItem('quizPriorityCategory',quizPriorityCategory);}catch(_){}});
 
 // ============================================================
 //  INIT
