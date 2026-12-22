@@ -1024,23 +1024,12 @@ const QUIZ_COUNTRY_NAMES={
 'Monaco':'Monako','San Marino':'San Marino','Liechtenstein':'Liechtenstein'
 };
 function quizCountryAt(p){
-    const point=[p.lng,p.lat];
-    // Najpierw wymagamy rzeczywistego zawierania punktu w poligonie.
-    // Tolerancję granicy stosujemy dopiero wtedy, gdy żaden kraj nie zawiera GPS.
-    const exact=quizCountries.find(feature=>quizPointInGeometry(point,feature.geometry));
-    let feature=exact;
-    if(!feature){
-        let nearest=null,minDistance=250;
-        quizCountries.forEach(candidate=>{
-            const polygons=candidate.geometry&&candidate.geometry.type==='Polygon'?[candidate.geometry.coordinates]:candidate.geometry&&candidate.geometry.type==='MultiPolygon'?candidate.geometry.coordinates:[];
-            polygons.forEach(poly=>{
-                if(!Array.isArray(poly[0]))return;
-                const distance=quizDistanceToRingMeters(point,poly[0]);
-                if(distance<minDistance){minDistance=distance;nearest=candidate;}
-            });
-        });
-        feature=nearest;
-    }
+    // Kraje przypisujemy wyłącznie po rzeczywistym położeniu GPS wewnątrz
+    // geometrii państwa. Nie używamy tolerancji przy granicach: mogła ona
+    // przypisać punkt do sąsiedniego kraju, a nawet do niewłaściwego obszaru.
+    const point=[Number(p.lng),Number(p.lat)];
+    if(!point.every(Number.isFinite))return '';
+    const feature=quizCountries.find(candidate=>quizPointInGeometry(point,candidate.geometry));
     return feature?quizCountryFeatureName(feature):'';
 }
 function quizVoivodeshipNameAtFeature(f){return f?(f.properties.nazwaJednostki||f.properties.NAZWA||f.properties.nazwa||''):'';}
@@ -1220,7 +1209,7 @@ function quizMacroregionName(feature){
 }
 function quizMacroregionAt(point){return quizMacroregionsAt(point)[0]||'';}
 function quizVoivodeshipName(f){const p=f&&f.properties||{};return p.nazwaJednostki||p.NAZWA||p.nazwa||'';}
-function quizCountryFeatureName(f){const p=f&&f.properties||{},raw=p.ADMIN||p.NAME||'';return QUIZ_COUNTRY_NAMES[raw]||raw;}
+function quizCountryFeatureName(f){const p=f&&f.properties||{},raw=p.ADMIN||p.NAME||p.NAME_EN||p.SOVEREIGNT||'';return QUIZ_COUNTRY_NAMES[raw]||raw;}
 function showQuizGeometries(features,names,getName){const wanted=new Set((names||[]).map(x=>String(x).toLocaleLowerCase('pl-PL')));(features||[]).filter(f=>wanted.has(String(getName(f)||'').toLocaleLowerCase('pl-PL'))).forEach(f=>{const c=quizRegionColor(getName(f)),layer=L.geoJSON(f,{style:{color:'#7b8794',weight:2,opacity:.86,lineCap:'round',lineJoin:'round',fillColor:c,fillOpacity:.13}}).addTo(map);quizHighlights.push(layer);});const layers=quizHighlights.filter(x=>x.getBounds&&x.getBounds().isValid());if(layers.length)map.fitBounds(L.featureGroup(layers).getBounds(),{padding:[35,35],maxZoom:7});}
 function showQuizAnswerVoivodeships(names){showQuizGeometries(quizVoivodeships,names,quizVoivodeshipName);}
 function showQuizAnswerMacroregions(names){showQuizGeometries(quizMacroregions,names,quizMacroregionName);}
@@ -1765,7 +1754,8 @@ async function renderTravelStats(){
  const earliestYear=years[0]||'—',latestYear=years[years.length-1]||'—',ranked=map=>[...map.entries()].map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name,'pl'));
  const yearOptions=['<option value="all">Cały okres</option>',...years.map(year=>'<option value="'+year+'">'+year+'</option>')].join('');
  const annualRows=statsYearTagRows(),maxAnnual=Math.max(1,...annualRows.flatMap(([,v])=>[v.vacation,v.other]));
- const countryRows=ranked(new Map([...foreignCountries].map(name=>[name,statsAreaCounts(allPlaces,'countries').get(name)||0])));
+ const countryCounts=statsAreaCounts(allPlaces,'countries');
+ const countryRows=ranked(new Map([...foreignCountries].map(name=>[name,countryCounts.get(name)||0])));
  const voivRows=ranked(voivodeshipCounts),macroRows=ranked(macroregionCounts),regionRows=ranked(regionCounts);
  const mapButton=(mode,label)=>'<button type="button" class="stats-action-btn" data-stats-map="'+mode+'">Pokaż tę kategorię na mapie</button>';
  const rankList=(rows,unit)=>rows.length?'<ol class="stats-ranked-list">'+rows.map(row=>'<li><span>'+statsEscape(row.name)+'</span><b>'+row.count+' <small>'+unit+'</small></b></li>').join('')+'</ol>':'<p class="stats-note">Brak danych.</p>';
@@ -1799,8 +1789,28 @@ async function renderTravelStats(){
  const yearSelect=document.getElementById('stats-map-year');
  let activeMapMode='voivodeships';
  const draw=()=>{const counts=statsDrawMap(activeMapMode,yearSelect.value);const labels={countries:'kraje poza Polską',voivodeships:'województwa Polski',macroregions:'makroregiony przyrodnicze',regions:'regiony z arkusza'};document.getElementById('stats-map-title').textContent='Mapa: '+labels[activeMapMode];document.getElementById('stats-map-unit').textContent='Jednostka: '+(activeMapMode==='regions'?'wpisy wizyt przypisane do regionu':'wpisy wizyt z co najmniej jednym GPS w obszarze');};
- function drawRegions(year){clearStatsMap();const records=statsRecordsForYear(year),counts=new Map();records.forEach(place=>{const names=new Set();parseCoordsMulti(place.coords||'').forEach(point=>quizRegionNamesAt(point).forEach(name=>names.add(name)));names.forEach(name=>counts.set(name,(counts.get(name)||0)+1));});document.getElementById('stats-map-title').textContent='Mapa: regiony z arkusza';document.getElementById('stats-map-unit').textContent='Jednostka: wpisy wizyt przypisane do regionu';return counts;}
- document.querySelectorAll('[data-stats-map]').forEach(button=>button.addEventListener('click',()=>{activeMapMode=button.dataset.statsMap;if(activeMapMode==='regions'){const counts=drawRegions(yearSelect.value);document.getElementById('stats-map-title').textContent='Mapa: regiony z arkusza ('+counts.size+' nazw)';}else draw();setTimeout(()=>map.invalidateSize(),100);}));
+ async function drawRegions(year){
+  clearStatsMap();
+  const records=statsRecordsForYear(year),counts=new Map();
+  records.forEach(place=>{const names=new Set();parseCoordsMulti(place.coords||'').forEach(point=>quizRegionNamesAt(point).forEach(name=>names.add(name)));names.forEach(name=>counts.set(name,(counts.get(name)||0)+1));});
+  try{
+   if(!quizRegionCellsByName){const boundary=await loadQuizRegionBoundary();quizRegionCellsByName=buildQuizRegionCells(boundary);}
+   const max=Math.max(1,...counts.values()),layers=[];
+   counts.forEach((count,name)=>{
+    const rings=quizRegionCellsByName.get(name)||[];
+    rings.forEach(ring=>{
+     const layer=L.polygon(ring,{color:'#8796a5',weight:1.15,opacity:.8,fillColor:'#e6a15b',fillOpacity:.10+.34*(count/max),lineJoin:'round'}).addTo(map);
+     layer.bindTooltip('<b>'+statsEscape(name)+'</b><br>Wpisy wizyt: '+count,{sticky:true});layers.push(layer);statsMapLayers.push(layer);
+    });
+    quizRegionOuterSegments(rings).forEach(segment=>{const edge=L.polyline(segment,{color:'#8796a5',weight:1.4,opacity:.8}).addTo(map);statsMapLayers.push(edge);});
+   });
+   if(layers.length){const bounds=L.featureGroup(layers).getBounds();if(bounds.isValid())map.fitBounds(bounds,{padding:[35,35],maxZoom:7});}
+  }catch(error){console.warn('Mapa statystyk regionów:',error);}
+  document.getElementById('stats-map-title').textContent='Mapa: regiony z arkusza ('+counts.size+' nazw)';
+  document.getElementById('stats-map-unit').textContent='Jednostka: wpisy wizyt przypisane do regionu';
+  return counts;
+ }
+ document.querySelectorAll('[data-stats-map]').forEach(button=>button.addEventListener('click',()=>{activeMapMode=button.dataset.statsMap;if(activeMapMode==='regions'){drawRegions(yearSelect.value);}else draw();setTimeout(()=>map.invalidateSize(),100);}));
  yearSelect.addEventListener('change',()=>activeMapMode==='regions'?drawRegions(yearSelect.value):draw());
  document.getElementById('stats-hide-icons').addEventListener('change',event=>{statsIconsHidden=event.target.checked;statsSetBaseIconsVisible(!statsIconsHidden);});
  document.getElementById('stats-fullscreen-btn').addEventListener('click',()=>statsSetMapExpanded(!statsMapExpanded));
