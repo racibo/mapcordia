@@ -1102,12 +1102,14 @@ async function showQuizAnswerRegions(names){
     }catch(error){console.warn('Nie udało się narysować regionów w quizie:',error);}
 }
 function quizRegionNamesAt(p){
-    let bestRow=null,d0=50000;
+    let nearest=Infinity;
+    const matches=[];
     quizRegions.forEach(row=>(row.points||[]).forEach(q=>{
         const d=Math.hypot((q.lat-p.lat)*111320,(q.lng-p.lng)*111320*Math.cos(p.lat*Math.PI/180));
-        if(d<d0){d0=d;bestRow=row;}
+        if(d<nearest-2){nearest=d;matches.length=0;matches.push(row);}
+        else if(d<=nearest+2)matches.push(row);
     }));
-    return bestRow?(bestRow.aliases||quizRegionAliases(bestRow.region)):[];
+    return [...new Set(matches.flatMap(row=>row.aliases||quizRegionAliases(row.region)))];
 }
 function quizRegionAt(p){return quizRegionNamesAt(p)[0]||'';}
 function quizRegionAliasesForName(name){
