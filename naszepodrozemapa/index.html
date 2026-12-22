@@ -1151,7 +1151,7 @@ async function nextQuizQuestion(){
         const later=located.filter(x=>x.area===target.area&&getDateSortValue(x.place.date)>getDateSortValue(target.place.date));
         const yes=later.length>0;quizQuestion.innerHTML='<strong>Po wizycie w <span style="color:#3498db">'+target.place.name+'</span> ('+target.area+') byliście jeszcze kiedyś w tym województwie?</strong>';
         [{value:'yes',label:'Tak'},{value:'no',label:'Nie'}].forEach(a=>{const b=document.createElement('div');b.className='quiz-option';b.style.textAlign='center';b.textContent=a.label;b.addEventListener('click',()=>finishAnswer((a.value==='yes')===yes,yes?'Tak — późniejsza wizyta: '+later[0].place.date:'Nie ma późniejszej wizyty w tym województwie.','<div>'+target.area+' · '+target.place.date+'</div>',[target.place,...later.slice(0,2).map(x=>x.place)]));quizOptions.appendChild(b);});
-        showQuizPlacesOnMap([target.place,...later.slice(0,2).map(x=>x.place)],false);return;
+        showQuizPlacesOnMap([target.place,...later.slice(0,2).map(x=>x.place)],false);showQuizAnswerVoivodeships([target.area]);return;
     }
     const trips=quizForeignTrips();
     if(!trips.length){quizTotal--;return nextClassicQuizQuestion();}
@@ -1161,7 +1161,7 @@ async function nextQuizQuestion(){
         const opts=trips.map(t=>({value:String(t.startDate),label:new Date(t.startDate).toLocaleDateString('pl-PL')+' · '+t.countries.join(', ')}));
         if(opts.length<2){quizTotal--;return nextClassicQuizQuestion();}
         quizCustomOptions('Kiedy rozpoczęła się ostatnia wycieczka zagraniczna?',opts,correct,'<div>'+opts.find(x=>x.value===correct).label+'</div>',last.visits.map(v=>v.place));
-        showQuizPlacesOnMap(last.visits.map(v=>v.place),false);return;
+        showQuizPlacesOnMap(last.visits.map(v=>v.place),false);showQuizAnswerCountries(last.countries);showQuizAnswerCountries(last.countries);return;
     }
     const between=[];for(let i=0;i<trips.length-2;i++){const middle=trips[i+1];const before=trips[i],after=trips[i+2];middle.countries.forEach(c=>between.push({middle,before,after,country:c}));}
     if(!between.length){quizTotal--;return nextClassicQuizQuestion();}
