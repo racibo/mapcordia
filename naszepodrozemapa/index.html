@@ -1246,7 +1246,7 @@ async function nextQuizQuestion(){
     document.getElementById('quiz-next-map').classList.remove('visible');
     const quizPools={
         chronology:quizEnabledCategories.chronology?['classic-date']:[],
-        regions:quizEnabledCategories.regions&&quizRegions.length?['region','region-presence']:[],
+        regions:quizEnabledCategories.regions&&quizRegions.length?['region-presence']:[],
         macroregions:quizEnabledCategories.macroregions&&quizMacroregions.length?['macroregion-presence']:[],
         voivodeships:quizEnabledCategories.voivodeships&&quizVoivodeships.length?['voivodeship','voivodeship-return','voivodeship-presence']:[],
         countries:quizEnabledCategories.countries&&quizCountries.length?['foreign-latest','foreign-between']:[]
