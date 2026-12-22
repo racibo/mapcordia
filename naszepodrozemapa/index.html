@@ -1325,7 +1325,7 @@ function handleYearAnswer(chosenYear, correctYear, targetPlace){
 function quizAlbumLinks(places){
     const albums=[...new Map((places||[]).flatMap(p=>p.albums||[]).filter(a=>a&&a.url).map(a=>[a.url,a])).values()];
     if(!albums.length)return '';
-    return albums.map(a=>'<a href="'+a.url+'" target="_blank" rel="noopener noreferrer" class="btn btn-album"><i class="fas fa-images"></i> '+escapeHtml(a.label||'Album')+'</a>').join('');
+    return albums.map(a=>'<a href="'+a.url+'" target="_blank" rel="noopener noreferrer" class="btn btn-album"><i class="fas fa-images"></i> '+String(a.label||'Album').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))+'</a>').join('');
 }
 function finishAnswer(isCorrect, feedbackText, detailsHTML, placesToShow, regionsToShow=[], voivodeshipsToShow=[]) {
     if(isCorrect) quizScore++;
