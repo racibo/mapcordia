@@ -778,14 +778,33 @@ function updateInfoPanel(placeData){
     const searchLink = `<a href="https://www.google.pl/search?q=${encodeURIComponent(placeData.name+' '+latestYear)} zdjęcia"
         target="_blank" class="btn btn-secondary"><i class="fas fa-search"></i> Szukaj</a>`;
 
-    const historyHTML = history.map(record => {
-        const label = record.subName ? `<b>${record.subName}</b> · ` : '';
-        const date = record.date ? `<span class="date-badge">${record.date}</span>` : '';
-        const tags = getPlaceEvents(record).map(tag =>
-            `<span class="event-badge clickable-tag" data-tag="${tag}" style="cursor:pointer;" title="Pokaż tylko: ${tag}">${tag}</span>`
-        ).join(' ');
-        return `<div class="visit-record">${label}${date} ${tags}</div>`;
-    }).join('');
+    // Każdy tag pokazujemy tylko raz, a pod nim zbieramy miejsca,
+    // których wpisy mają ten tag. Kliknięcie tagu nadal uruchamia filtr.
+    const tagGroups = new Map();
+    const untaggedRecords = [];
+
+    history.forEach(record => {
+        const tags = getPlaceEvents(record);
+        if (!tags.length) untaggedRecords.push(record);
+        tags.forEach(tag => {
+            if (!tagGroups.has(tag)) tagGroups.set(tag, []);
+            tagGroups.get(tag).push(record);
+        });
+    });
+
+    const historyHTML = [
+        ...[...tagGroups.entries()].map(([tag, records]) => {
+            const names = [...new Set(records.map(record => record.subName).filter(Boolean))];
+            const tagBadge = `<span class="event-badge clickable-tag" data-tag="${tag}" style="cursor:pointer;" title="Pokaż tylko: ${tag}">${tag}</span>`;
+            const places = names.length ? `: ${names.map(name => `<b>${name}</b>`).join(' · ') }` : '';
+            return `<div class="visit-record">${tagBadge}${places}</div>`;
+        }),
+        ...untaggedRecords.map(record => {
+            const label = record.subName ? `<b>${record.subName}</b> · ` : '';
+            const date = record.date ? `<span class="date-badge">${record.date}</span>` : '';
+            return `<div class="visit-record">${label}${date}</div>`;
+        })
+    ].join('');
 
     el.innerHTML = `
         <div class="place-info">
