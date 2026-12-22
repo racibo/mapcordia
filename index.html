@@ -1023,6 +1023,7 @@ function showQuizAnswerCountries(names){showQuizGeometries(quizCountries,names,q
 function quizVoivodeshipLocative(area){const forms={'dolnośląskie':'dolnośląskim','kujawsko-pomorskie':'kujawsko-pomorskim','lubelskie':'lubelskim','lubuskie':'lubuskim','łódzkie':'łódzkim','małopolskie':'małopolskim','mazowieckie':'mazowieckim','opolskie':'opolskim','podkarpackie':'podkarpackim','podlaskie':'podlaskim','pomorskie':'pomorskim','śląskie':'śląskim','świętokrzyskie':'świętokrzyskim','warmińsko-mazurskie':'warmińsko-mazurskim','wielkopolskie':'wielkopolskim','zachodniopomorskie':'zachodniopomorskim'};return forms[String(area||'').toLocaleLowerCase('pl-PL')]||area;}
 function quizAreaForPlace(place,getArea){const found=parseCoordsMulti(place.coords).map(getArea).filter(Boolean);if(!found.length)return '';const counts=new Map();found.forEach(x=>counts.set(x,(counts.get(x)||0)+1));return [...counts.entries()].sort((a,b)=>b[1]-a[1])[0][0];}
 function quizYearForTrip(trip){return trip&&trip.visits&&trip.visits.length?getDateYear(trip.visits[0].place.date):'';}
+function quizTripDateLabel(trip){const raw=String(trip&&trip.visits&&trip.visits[0]&&trip.visits[0].place.date||'').trim();if(/^\d{4}$/.test(raw))return raw;return trip&&trip.startDate?new Date(trip.startDate).toLocaleDateString('pl-PL'):'';}
 function quizTripCountries(trip){return (trip.countries||[]).map(c=>c).join(', ');}
 function quizForeignTrips(){const visits=[];allPlaces.forEach(place=>{const date=getDateSortValue(place.date);if(!date)return;parseCoordsMulti(place.coords).forEach(point=>{const country=quizCountryAt(point);if(country&&country!=='Polska')visits.push({date,country,place});});});visits.sort((a,b)=>a.date-b.date);const trips=[];visits.forEach(v=>{let t=trips[trips.length-1];if(!t||v.date-t.lastDate>4*86400000){t={startDate:v.date,lastDate:v.date,visits:[],countries:[]};trips.push(t);}t.lastDate=v.date;t.visits.push(v);if(!t.countries.includes(v.country))t.countries.push(v.country);});return trips;}
 
@@ -1161,13 +1162,13 @@ async function nextQuizQuestion(){
         const candidates=[last,...alternatives];
         if(candidates.length<2){quizTotal--;return nextClassicQuizQuestion();}
         const correct=String(last.startDate);
-        const opts=candidates.map(t=>({value:String(t.startDate),label:new Date(t.startDate).toLocaleDateString('pl-PL')}));
+        const opts=candidates.map(t=>({value:String(t.startDate),label:quizTripDateLabel(t)}));
         const candidatePlaces=[...new Set(candidates.flatMap(t=>t.visits.map(v=>v.place)))];
         const candidateCountries=[...new Set(candidates.flatMap(t=>t.countries))];
         quizCustomOptions(
             'Kiedy rozpoczęła się ostatnia wycieczka zagraniczna?',
             opts,correct,
-            '<div>Ostatnia wycieczka: '+new Date(last.startDate).toLocaleDateString('pl-PL')+' · '+last.countries.join(', ')+'</div>',
+            '<div>Ostatnia wycieczka: '+quizTripDateLabel(last)+' · '+last.countries.join(', ')+'</div>',
             last.visits.map(v=>v.place),[],last.countries
         );
         // Na mapie pokazujemy kraje z trzech możliwych wycieczek; po odpowiedzi
