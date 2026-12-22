@@ -1612,7 +1612,8 @@ function statsRankHTML(title,entries){
         return '<div class="stats-rank"><span class="stats-rank-name" title="'+statsEscape(entry.name)+'">'+statsEscape(entry.name)+'</span><span class="stats-bar"><span class="stats-bar-fill" style="--bar-width:'+width+'%"></span></span><b>'+entry.count+'</b></div>';
     }).join('');
 }
-let statsMapLayers=[];
+let statsMapLayers=[],statsYearAnimationTimer=null;
+function stopStatsYearAnimation(){if(statsYearAnimationTimer!==null){clearInterval(statsYearAnimationTimer);statsYearAnimationTimer=null;}const button=document.getElementById('stats-year-play');if(button)button.textContent='▶ Animuj lata';}
 function clearStatsMap(){statsMapLayers.forEach(layer=>{if(map.hasLayer(layer))map.removeLayer(layer);});statsMapLayers=[];}
 function statsFeatureName(feature,mode){return mode==='voivodeships'?quizVoivodeshipName(feature):mode==='countries'?quizCountryFeatureName(feature):mode==='macroregions'?quizMacroregionName(feature):'';}
 function statsRecordsForYear(year){return allPlaces.filter(place=>year==='all'||getPlaceDates(place).some(value=>getDateYear(value)===year));}
@@ -1722,6 +1723,7 @@ async function renderTravelStats(){
   </select>
   <label for="stats-map-year" style="font-size:12px">Rok:</label>
   <select id="stats-map-year" class="menu-select">${yearOptions}</select>
+  <button id="stats-year-play" class="btn btn-success" type="button">▶ Animuj lata</button>
  </div>
  <div class="stats-note">Liczba i intensywność koloru oznaczają liczbę wierszy (zapisów wizyt) z co najmniej jednym punktem GPS w danym obszarze. Jeden wiersz liczy się najwyżej raz na obszar, nawet jeśli ma kilka współrzędnych. To nie jest automatycznie liczba noclegów ani albumów — tylko liczba zapisów w arkuszu. Jeśli jeden wiersz odpowiada jednemu noclegowi, wynik można tak interpretować. Zakres dat: ${earliestYear}–${latestYear}; „Cały okres” obejmuje także wpisy bez daty.</div>
  <h3 class="stats-section-title">Albumy fotograficzne</h3>
@@ -1742,6 +1744,16 @@ async function renderTravelStats(){
  const modeSelect=document.getElementById('stats-map-mode'),yearSelect=document.getElementById('stats-map-year');
  const updateMap=()=>statsDrawMap(modeSelect.value,yearSelect.value);
  modeSelect.addEventListener('change',updateMap);yearSelect.addEventListener('change',updateMap);updateMap();
+ const playButton=document.getElementById('stats-year-play');
+ playButton.addEventListener('click',()=>{
+  if(statsYearAnimationTimer!==null){stopStatsYearAnimation();return;}
+  const values=[...yearSelect.options].map(option=>option.value).filter(value=>value!=='all');
+  if(!values.length)return;
+  let index=0;
+  const showYear=()=>{yearSelect.value=values[index];updateMap();index=(index+1)%values.length;};
+  showYear();playButton.textContent='⏸ Zatrzymaj';
+  statsYearAnimationTimer=setInterval(showYear,1300);
+ });
  const fromSelect=document.getElementById('stats-year-from'),toSelect=document.getElementById('stats-year-to');
  if(years.length){fromSelect.value=years[0];toSelect.value=years[years.length-1];}
  const filterAnnualRows=()=>{
@@ -1755,7 +1767,7 @@ document.getElementById('stats-btn').addEventListener('click',async()=>{
     const visible=!panel.classList.contains('visible');
     panel.classList.toggle('visible',visible);
     document.getElementById('stats-btn').classList.toggle('active',visible);
-    if(visible)await renderTravelStats();else clearStatsMap();
+    if(visible)await renderTravelStats();else {stopStatsYearAnimation();clearStatsMap();}
 });
 const quizSettingsPanel=document.getElementById('quiz-settings-panel');
 const quizDateShareInput=document.getElementById('quiz-date-share');
