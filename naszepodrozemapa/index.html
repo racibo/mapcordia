@@ -1788,7 +1788,7 @@ const statsPointAreaCache=new Map();
 function statsPointAreas(point,mode){
  const features=mode==='countries'?quizCountries:mode==='voivodeships'?quizVoivodeships:quizMacroregions;
  if(!features||!features.length)return [];
- const key=mode+'|'+Number(point.lat).toFixed(5)+','+Number(point.lng).toFixed(5);
+ const key=mode+'|'+Number(point.lat).toFixed(6)+','+Number(point.lng).toFixed(6);
  if(statsPointAreaCache.has(key))return statsPointAreaCache.get(key);
  const areas=mode==='voivodeships'?quizVoivodeshipsAt(point):mode==='countries'?[quizCountryAt(point)]:quizMacroregionsAt(point);
  const result=[...new Set(areas.filter(area=>area&&(mode!=='countries'||area!=='Polska')))];
