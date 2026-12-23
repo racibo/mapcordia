@@ -533,6 +533,18 @@ async function fetchGoogleSheetsData() {
         // Każdy wiersz pozostaje osobnym zapisem wizyty.
         // Grupowanie po nazwie służy wyłącznie prezentacji, nigdy scalaniu danych.
         const visitRecords = [];
+        // Album w wierszu nadrzędnym (bez dwukropka) jest domyślny dla jego podmiejsc.
+        // Indeks budujemy przed filtrowaniem GPS: wiersz nadrzędny może nie mieć pozycji.
+        const parentAlbums = new Map();
+        for (let i = 1; i < rows.length; i++) {
+            const row = rows[i];
+            const name = String(row[idx.name] || '').trim();
+            if (!name || name.includes(':') || idx.photo === -1) continue;
+            const urls = String(row[idx.photo] || '').split(';').map(u => u.trim()).filter(Boolean);
+            if (!urls.length) continue;
+            if (!parentAlbums.has(name)) parentAlbums.set(name, []);
+            parentAlbums.get(name).push(...urls.map(url => ({url, label: name})));
+        }
 
         for (let i = 1; i < rows.length; i++) {
             const r = rows[i];
@@ -555,6 +567,8 @@ async function fetchGoogleSheetsData() {
             const rawUrls = idx.photo !== -1 && r[idx.photo]
                 ? r[idx.photo].split(';').map(u => u.trim()).filter(Boolean)
                 : [];
+            const albums = rawUrls.length ? rawUrls.map(url => ({url, label: rawName}))
+                : subName ? [...(parentAlbums.get(groupName) || [])] : [];
             const description = idx.desc !== -1 ? String(r[idx.desc] || "").trim() : "";
             const date = idx.date !== -1 ? String(r[idx.date] || "").trim() : "";
             const event = idx.event !== -1 ? String(r[idx.event] || "").trim() : "";
@@ -566,7 +580,7 @@ async function fetchGoogleSheetsData() {
                 displayName: rawName,
                 subName,
                 coords,
-                albums: rawUrls.map(url => ({ url, label: rawName })),
+                albums,
                 description: description && subName ? `<b>${subName}:</b> ${description}` : description,
                 date,
                 dates: date ? [date] : [],
