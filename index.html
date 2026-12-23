@@ -992,8 +992,38 @@ function quizRegionAliases(raw){
     return [...new Set(String(raw||'').replace(/\r/g,'\n').split(/[;,|\n]+/).flatMap(part=>part.split('/')).map(name=>name.trim()).filter(Boolean))];
 }
 function quizPointInRing(point,ring){let inside=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const a=ring[i],b=ring[j];if(((a[1]>point[1])!==(b[1]>point[1]))&&(point[0]<(b[0]-a[0])*(point[1]-a[1])/(b[1]-a[1])+a[0]))inside=!inside;}return inside;}
-function quizPointInGeometry(point,g){if(!g)return false;const ps=g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[];return ps.some(p=>quizPointInRing(point,p[0])&&!p.slice(1).some(h=>quizPointInRing(point,h)));}
-function quizPointInGeometryOrNear(point,g,toleranceMeters=220){if(quizPointInGeometry(point,g))return true;const polygons=g&&g.type==='Polygon'?[g.coordinates]:g&&g.type==='MultiPolygon'?g.coordinates:[];return polygons.some(poly=>Array.isArray(poly[0])&&quizDistanceToRingMeters(point,poly[0])<=toleranceMeters);}
+const quizGeometryBoundsCache=new WeakMap();
+function quizGeometryBounds(g){
+ if(!g||typeof g!=='object')return null;
+ if(quizGeometryBoundsCache.has(g))return quizGeometryBoundsCache.get(g);
+ let west=Infinity,south=Infinity,east=-Infinity,north=-Infinity;
+ const stack=[g.coordinates];
+ while(stack.length){
+  const item=stack.pop();if(!Array.isArray(item))continue;
+  if(item.length>=2&&typeof item[0]==='number'&&typeof item[1]==='number'){
+   west=Math.min(west,item[0]);east=Math.max(east,item[0]);south=Math.min(south,item[1]);north=Math.max(north,item[1]);
+  }else for(let i=0;i<item.length;i++)stack.push(item[i]);
+ }
+ const bounds=Number.isFinite(west)?{west,south,east,north}:null;
+ quizGeometryBoundsCache.set(g,bounds);return bounds;
+}
+function quizGeometryMayContain(point,g,padLng=0,padLat=0){
+ const b=quizGeometryBounds(g);
+ return !b||(point[0]>=b.west-padLng&&point[0]<=b.east+padLng&&point[1]>=b.south-padLat&&point[1]<=b.north+padLat);
+}
+function quizPointInGeometry(point,g){
+ if(!g||!quizGeometryMayContain(point,g))return false;
+ const ps=g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[];
+ return ps.some(p=>quizPointInRing(point,p[0])&&!p.slice(1).some(h=>quizPointInRing(point,h)));
+}
+function quizPointInGeometryOrNear(point,g,toleranceMeters=220){
+ if(!g)return false;
+ const latPad=toleranceMeters/110900, lngPad=latPad/Math.max(.15,Math.cos(point[1]*Math.PI/180));
+ if(!quizGeometryMayContain(point,g,lngPad,latPad))return false;
+ if(quizPointInGeometry(point,g))return true;
+ const polygons=g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[];
+ return polygons.some(poly=>Array.isArray(poly[0])&&quizDistanceToRingMeters(point,poly[0])<=toleranceMeters);
+}
 function quizDistanceToRingMeters(point,ring){const sx=111320*Math.cos(point[1]*Math.PI/180),sy=111320;let min=Infinity;for(let i=0;i<ring.length;i++){const a=ring[i],b=ring[(i+1)%ring.length],ax=(a[0]-point[0])*sx,ay=(a[1]-point[1])*sy,bx=(b[0]-point[0])*sx,by=(b[1]-point[1])*sy,dx=bx-ax,dy=by-ay,d=dx*dx+dy*dy,t=d?Math.max(0,Math.min(1,-(ax*dx+ay*dy)/d)):0;min=Math.min(min,Math.hypot(ax+t*dx,ay+t*dy));}return min;}
 const QUIZ_COUNTRY_NAMES={
 'Poland':'Polska','Lithuania':'Litwa','Russia':'Rosja','Germany':'Niemcy','Hungary':'Węgry','Portugal':'Portugalia',
@@ -1242,7 +1272,7 @@ function quizAreasForPlace(place,getAreas){return [...new Set(parseCoordsMulti(p
 function quizYearForTrip(trip){return trip&&trip.visits&&trip.visits.length?getDateYear(trip.visits[0].place.date):'';}
 function quizTripDateLabel(trip){const raw=String(trip&&trip.visits&&trip.visits[0]&&trip.visits[0].place.date||'').trim();if(/^\d{4}$/.test(raw))return raw;return trip&&trip.startDate?new Date(trip.startDate).toLocaleDateString('pl-PL'):'';}
 function quizTripCountries(trip){return (trip.countries||[]).map(c=>c).join(', ');}
-function quizForeignTrips(){const visits=[];allPlaces.forEach(place=>{const date=getDateSortValue(place.date);if(!date)return;parseCoordsMulti(place.coords).forEach(point=>{const country=quizCountryAt(point);if(country&&country!=='Polska')visits.push({date,country,place});});});visits.sort((a,b)=>a.date-b.date);const trips=[];visits.forEach(v=>{let t=trips[trips.length-1];if(!t||v.date-t.lastDate>4*86400000){t={startDate:v.date,lastDate:v.date,visits:[],countries:[]};trips.push(t);}t.lastDate=v.date;t.visits.push(v);if(!t.countries.includes(v.country))t.countries.push(v.country);});return trips;}
+function quizForeignTrips(){const visits=[];allPlaces.forEach(place=>{const date=getDateSortValue(place.date);if(!date)return;parseCoordsMulti(place.coords).forEach(point=>{const country=statsPointAreas(point,'countries')[0]||'';if(country&&country!=='Polska')visits.push({date,country,place});});});visits.sort((a,b)=>a.date-b.date);const trips=[];visits.forEach(v=>{let t=trips[trips.length-1];if(!t||v.date-t.lastDate>4*86400000){t={startDate:v.date,lastDate:v.date,visits:[],countries:[]};trips.push(t);}t.lastDate=v.date;t.visits.push(v);if(!t.countries.includes(v.country))t.countries.push(v.country);});return trips;}
 
 // ============================================================
 //  QUIZ 
@@ -1754,16 +1784,25 @@ function stopStatsYearAnimation(){if(statsYearAnimationTimer!==null){clearInterv
 function clearStatsMap(){statsMapLayers.forEach(layer=>{if(map.hasLayer(layer))map.removeLayer(layer);});statsMapLayers=[];}
 function statsFeatureName(feature,mode){return mode==='voivodeships'?quizVoivodeshipName(feature):mode==='countries'?quizCountryFeatureName(feature):mode==='macroregions'?quizMacroregionName(feature):'';}
 function statsRecordsForYear(year){return allPlaces.filter(place=>(year==='all'||getPlaceDates(place).some(value=>getDateYear(value)===year))&&(currentEventFilter==='all'||getPlaceEvents(place).some(tag=>tag.toLocaleLowerCase('pl-PL')===String(currentEventFilter).toLocaleLowerCase('pl-PL'))));}
+const statsPointAreaCache=new Map();
+function statsPointAreas(point,mode){
+ const features=mode==='countries'?quizCountries:mode==='voivodeships'?quizVoivodeships:quizMacroregions;
+ if(!features||!features.length)return [];
+ const key=mode+'|'+Number(point.lat).toFixed(5)+','+Number(point.lng).toFixed(5);
+ if(statsPointAreaCache.has(key))return statsPointAreaCache.get(key);
+ const areas=mode==='voivodeships'?quizVoivodeshipsAt(point):mode==='countries'?[quizCountryAt(point)]:quizMacroregionsAt(point);
+ const result=[...new Set(areas.filter(area=>area&&(mode!=='countries'||area!=='Polska')))];
+ if(statsPointAreaCache.size>=50000)statsPointAreaCache.clear();
+ statsPointAreaCache.set(key,result);
+ return result;
+}
 function statsAreaCounts(records,mode){
- // Państwa liczymy wyłącznie na podstawie zapisanych punktów GPS.
- // areaPolygons/otoczki wizyt nigdy nie uczestniczą w przypisaniu kraju.
+ // Wyniki przypisania punktu do geometrii są współdzielone między mapą,
+ // podsumowaniem i filtrami lat/tagów; każdy wpis nadal liczy się tylko raz na obszar.
  const counts=new Map();
  records.forEach(place=>{
   const found=new Set();
-  parseCoordsMulti(place.coords||'').forEach(point=>{
-   const areas=mode==='voivodeships'?quizVoivodeshipsAt(point):mode==='countries'?[quizCountryAt(point)]:quizMacroregionsAt(point);
-   areas.filter(area=>area&&(mode!=='countries'||area!=='Polska')).forEach(area=>found.add(area));
-  });
+  parseCoordsMulti(place.coords||'').forEach(point=>statsPointAreas(point,mode).forEach(area=>found.add(area)));
   found.forEach(area=>counts.set(area,(counts.get(area)||0)+1));
  });
  return counts;
