@@ -97,10 +97,10 @@
         .info-content { padding:8px 16px; }
         .quiz-result-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
         .quiz-result-row .btn { margin:0; }
-        #quiz-next-map { display:none; position:absolute; z-index:850; left:50%; top:50%; transform:translate(-50%,-50%); border:2px solid rgba(255,255,255,.9); border-radius:999px; padding:15px 25px; background:#20a85a; color:#fff; font-size:17px; font-weight:800; cursor:pointer; box-shadow:0 6px 24px rgba(0,0,0,.55),0 0 0 7px rgba(32,168,90,.22); transition:transform .18s,background .18s; }
+        #quiz-next-map { display:none; position:absolute; z-index:850; right:14px; bottom:30px; border:2px solid rgba(255,255,255,.9); border-radius:999px; padding:15px 25px; background:#20a85a; color:#fff; font-size:17px; font-weight:800; cursor:pointer; box-shadow:0 6px 24px rgba(0,0,0,.55),0 0 0 7px rgba(32,168,90,.22); transition:transform .18s,background .18s; }
         #quiz-next-map.visible { display:block; animation:quizNextPop .28s ease-out; }
-        #quiz-next-map:hover { background:#168747; transform:translate(-50%,-50%) scale(1.06); }
-        @keyframes quizNextPop { from { opacity:0; transform:translate(-50%,-46%) scale(.88); } to { opacity:1; transform:translate(-50%,-50%) scale(1); } }
+        #quiz-next-map:hover { background:#168747; transform:scale(1.06); }
+        @keyframes quizNextPop { from { opacity:0; transform:translateY(5px) scale(.88); } to { opacity:1; transform:translateY(0) scale(1); } }
         #stats-panel { display:none; position:absolute; z-index:1000; top:108px; left:10px; right:10px; max-height:52vh; overflow:auto; padding:12px 14px; color:#ecf0f1; background:rgba(34,49,63,.96); border:1px solid #52677a; border-radius:12px; box-shadow:0 5px 22px rgba(0,0,0,.32); backdrop-filter:blur(5px); }
         #stats-panel.visible { display:block; animation:statsFadeIn .25s ease-out; }
         #stats-panel[data-view="map"] { max-height:155px; }
@@ -133,7 +133,7 @@
         .stats-year-line i { display:block; height:8px; width:var(--bar-width); min-width:2px; background:#3498db; border-radius:8px; }
         .stats-year-line:nth-child(2) i { background:#e67e22; }
         .stats-year-row small { color:#bdc3c7; text-align:right; }
-        @media (max-width:768px) { #quiz-next-map { top:58%; padding:13px 20px; font-size:15px; } #stats-panel { top:104px; left:6px; right:6px; padding:9px; max-height:55vh; } #stats-panel[data-view="map"] { max-height:180px; } #stats-panel[data-view="numbers"] { max-height:60vh; } .stats-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .stats-rank { grid-template-columns:minmax(75px,1fr) minmax(45px,1.3fr) 22px; gap:6px; } .stats-map-controls .menu-select { max-width:130px; } }
+        @media (max-width:768px) { #quiz-next-map { right:10px; bottom:26px; padding:11px 16px; font-size:14px; } #stats-panel { top:104px; left:6px; right:6px; padding:9px; max-height:55vh; } #stats-panel[data-view="map"] { max-height:180px; } #stats-panel[data-view="numbers"] { max-height:60vh; } .stats-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .stats-rank { grid-template-columns:minmax(75px,1fr) minmax(45px,1.3fr) 22px; gap:6px; } .stats-map-controls .menu-select { max-width:130px; } }
         #info-panel h3 { margin:0 0 4px; color:#ecf0f1; font-size:15px; }
 
         /* --- QUIZ OVERLAY --- */
@@ -157,11 +157,6 @@
         .quiz-welcome li { margin:5px 0; }
         .quiz-start-btn { width:100%; border:0; border-radius:8px; padding:12px 16px; background:#6c3483; color:#fff; font-size:15px; font-weight:700; cursor:pointer; }
         .quiz-start-btn:hover { background:#5b2c6f; }
-        #quiz-photo-toggle { display:none; position:absolute; z-index:860; bottom:12px; left:50%; transform:translateX(-50%); width:max-content; max-width:92%; border:1px solid #6b879f; border-radius:7px; padding:9px 12px; background:#34495e; color:#ecf0f1; cursor:pointer; }
-        body.quiz-active #quiz-photo-toggle { display:block; }
-        #quiz-photo-library { display:none; position:absolute; z-index:861; bottom:58px; left:50%; transform:translateX(-50%); width:min(420px,90%); max-height:180px; overflow:auto; padding:9px; border-radius:7px; background:#22313f; text-align:left; box-shadow:0 4px 18px rgba(0,0,0,.4); }
-        #quiz-photo-library.visible { display:block; }
-        #quiz-photo-library .btn-album { margin:3px; }
         .quiz-option {
             background:#34495e; border:2px solid transparent; border-radius:8px;
             padding:11px 14px; cursor:pointer; font-size:14px;
@@ -395,8 +390,6 @@
                 <div class="quiz-options" id="quiz-options"></div>
             </div>
         </div>
-        <button id="quiz-photo-toggle" type="button"><i class="fas fa-images"></i> Zdjęcia z odwiedzonych miejsc</button>
-        <div id="quiz-photo-library" aria-label="Albumy ze zdjęciami odwiedzonych miejsc"></div>
         <button id="quiz-next-map" type="button"><i class="fas fa-arrow-right"></i> Następne pytanie</button>
     </div>
 
@@ -1796,9 +1789,8 @@ function startQuiz(){
     if(currentHighlight) { map.removeLayer(currentHighlight); currentHighlight = null; }
     quizOverlay.classList.add('visible');
     quizScoreEl.textContent='';
-    quizQuestion.innerHTML='<div class="quiz-welcome"><p><b>Sprawdźcie, ile pamiętacie z naszych podróży!</b></p><p>Odpowiadaj na pytania o odwiedzone miejsca, regiony, województwa, kraje i daty.</p><ul><li>Za każdą odpowiedź otrzymujesz informację, czy była prawidłowa.</li><li>Po odpowiedzi zobaczysz na mapie miejsca związane z pytaniem.</li><li>W każdej chwili możesz otworzyć albumy ze zdjęciami odwiedzonych miejsc.</li></ul><p><b>Ustawienia quizu</b> pozwalają zmieniać zakres lat, tematykę pytań oraz ich proporcje. Możesz dostosować quiz do tego, co chcesz sobie przypomnieć.</p><p>Przygotowanie pytań może chwilę potrwać — w tym czasie pokażemy ekran ładowania.</p></div>';
+    quizQuestion.innerHTML='<div class="quiz-welcome"><p><b>Sprawdźcie, ile pamiętacie z naszych podróży!</b></p><p>Odpowiadaj na pytania o odwiedzone miejsca, regiony, województwa, kraje i daty.</p><ul><li>Za każdą odpowiedź otrzymujesz informację, czy była prawidłowa.</li><li>Po odpowiedzi zobaczysz na mapie miejsca związane z pytaniem.</li></ul><p><b>Ustawienia quizu</b> pozwalają zmieniać zakres lat, tematykę pytań oraz ich proporcje. Możesz dostosować quiz do tego, co chcesz sobie przypomnieć.</p><p>Przygotowanie pytań może chwilę potrwać — w tym czasie pokażemy ekran ładowania.</p></div>';
     quizOptions.innerHTML='<button type="button" class="quiz-start-btn" id="quiz-start-now">Rozpocznij quiz</button>';
-    document.getElementById('quiz-photo-library').classList.remove('visible');
     document.getElementById('quiz-start-now').addEventListener('click',beginQuizAfterWelcome);
 }
 async function beginQuizAfterWelcome(){
@@ -1821,8 +1813,6 @@ function closeQuiz(){
     quizActive=false;
     document.body.classList.remove('quiz-active');
     quizOverlay.classList.remove('visible');
-    document.getElementById('quiz-photo-library').classList.remove('visible');
-    document.getElementById('quiz-photo-toggle').setAttribute('aria-expanded','false');
     document.getElementById('quiz-btn').classList.remove('active');
     clearQuizHighlights();
     setQuizBaseMapVisible(true);
@@ -1837,19 +1827,7 @@ function closeQuiz(){
 document.getElementById('quiz-btn').addEventListener('click',()=>quizActive?closeQuiz():startQuiz());
 document.getElementById('quiz-close').addEventListener('click',closeQuiz);
 document.getElementById('quiz-next-map').addEventListener('click',nextQuizQuestion);
-document.getElementById('quiz-photo-toggle').addEventListener('click',()=>{
-    const library=document.getElementById('quiz-photo-library');
-    const opening=!library.classList.contains('visible');
-    if(opening&&!library.dataset.loaded){
-        const links=quizAlbumLinks(allPlaces);
-        library.innerHTML=links
-            ? '<div style="font-size:12px;color:#bdc3c7;margin-bottom:7px">Albumy ze zdjęciami miejsc zapisanych na mapie:</div>'+links
-            : '<div style="font-size:12px;color:#bdc3c7">Brak przypisanych albumów ze zdjęciami.</div>';
-        library.dataset.loaded='1';
-    }
-    library.classList.toggle('visible',opening);
-    document.getElementById('quiz-photo-toggle').setAttribute('aria-expanded',String(opening));
-});
+
 
 
 function statsEscape(value){
