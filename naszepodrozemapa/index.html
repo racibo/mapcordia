@@ -1384,8 +1384,9 @@ async function nextQuizQuestion(){
     quizOptions.innerHTML='';
     document.getElementById('quiz-next-map').classList.remove('visible');
     const availableForeignTrips=quizCountries.length?quizForeignTrips():[];
+    const chronologyEligible=quizDateScopedPlaces().filter(place=>place.name&&place.date&&getDateSortValue(place.date));
     const quizPools={
-        chronology:quizEnabledCategories.chronology?['classic-date']:[],
+        chronology:quizEnabledCategories.chronology&&chronologyEligible.length>=3?['classic-date']:[],
         regions:quizEnabledCategories.regions&&quizRegions.length?['region-presence']:[],
         macroregions:quizEnabledCategories.macroregions&&quizMacroregions.length?['macroregion-presence']:[],
         voivodeships:quizEnabledCategories.voivodeships&&quizVoivodeships.length?['voivodeship','voivodeship-return','voivodeship-presence']:[],
@@ -1397,7 +1398,7 @@ async function nextQuizQuestion(){
         ]:[]
     };
     const activeCategories=Object.keys(quizPools).filter(category=>quizPools[category].length);
-    if(!activeCategories.length){quizQuestion.textContent='Włącz przynajmniej jedną kategorię pytań w ustawieniach.';quizOverlay.classList.add('visible');return;}
+    if(!activeCategories.length){quizQuestion.textContent='Brak pytań dla wybranego zakresu dat. Zmień zakres dat lub włącz inną kategorię.';quizOverlay.classList.add('visible');return;}
     const chronologyAvailable=activeCategories.includes('chronology'),otherCategories=activeCategories.filter(category=>category!=='chronology');
     let category;
     if(chronologyAvailable&&otherCategories.length)category=Math.random()<quizDateQuestionShare/100?'chronology':otherCategories[Math.floor(Math.random()*otherCategories.length)];
