@@ -53,6 +53,10 @@
         #quiz-settings-btn:hover,#quiz-settings-btn.active { background:#486581; }
         #quiz-settings-panel { display:none; padding:12px 16px; color:#ecf0f1; background:#263746; border-bottom:1px solid #40566b; }
         #quiz-settings-panel.visible { display:block; animation:statsFadeIn .25s ease-out; }
+        body.quiz-active #year-container, body.quiz-active #event-filter { display:none !important; }
+        .quiz-year-filter-options { display:flex; flex-wrap:wrap; gap:7px 14px; max-height:112px; overflow:auto; padding:2px 0; }
+        .quiz-year-filter-options label { display:inline-flex; align-items:center; gap:5px; font-size:12px; white-space:nowrap; }
+        .quiz-year-filter-options input { accent-color:#2ecc71; }
         .quiz-setting-row { display:flex; align-items:center; gap:12px; max-width:620px; }
         .quiz-setting-row input { flex:1; min-width:100px; accent-color:#2ecc71; }
         .quiz-setting-value { min-width:48px; text-align:right; font-weight:800; color:#f0b27a; }
@@ -339,6 +343,9 @@
             <span class="quiz-setting-value" id="quiz-date-share-value">25%</span>
         </div>
         <div style="font-size:11px;color:#bdc3c7;margin-top:6px">Udział pytań chronologicznych. Pozostałe pytania losowane są z włączonych kategorii.</div>
+        <div style="font-weight:700;margin:14px 0 7px">Zakres dat pytań</div>
+        <div id="quiz-year-filter-options" class="quiz-year-filter-options"><span style="font-size:12px;color:#bdc3c7">Lata pojawią się po załadowaniu danych.</span></div>
+        <div id="quiz-year-filter-summary" style="font-size:11px;color:#bdc3c7;margin-top:6px">Cały okres</div>
         <div style="font-weight:700;margin:14px 0 7px">Kategorie pytań</div>
         <div id="quiz-category-settings" style="display:flex;flex-wrap:wrap;gap:8px 18px;font-size:13px">
             <label><input type="checkbox" data-quiz-category="regions" checked> Regiony</label>
@@ -761,6 +768,7 @@ function setupFilters(places) {
         currentEventFilter = this.value;
         applyFilters();
     });
+    renderQuizDateFilterOptions(years);
 }
 
 // ============================================================
@@ -1272,7 +1280,7 @@ function quizAreasForPlace(place,getAreas){return [...new Set(parseCoordsMulti(p
 function quizYearForTrip(trip){return trip&&trip.visits&&trip.visits.length?getDateYear(trip.visits[0].place.date):'';}
 function quizTripDateLabel(trip){const raw=String(trip&&trip.visits&&trip.visits[0]&&trip.visits[0].place.date||'').trim();if(/^\d{4}$/.test(raw))return raw;return trip&&trip.startDate?new Date(trip.startDate).toLocaleDateString('pl-PL'):'';}
 function quizTripCountries(trip){return (trip.countries||[]).map(c=>c).join(', ');}
-function quizForeignTrips(){const visits=[];allPlaces.forEach(place=>{const date=getDateSortValue(place.date);if(!date)return;parseCoordsMulti(place.coords).forEach(point=>{const country=statsPointAreas(point,'countries')[0]||'';if(country&&country!=='Polska')visits.push({date,country,place});});});visits.sort((a,b)=>a.date-b.date);const trips=[];visits.forEach(v=>{let t=trips[trips.length-1];if(!t||v.date-t.lastDate>4*86400000){t={startDate:v.date,lastDate:v.date,visits:[],countries:[]};trips.push(t);}t.lastDate=v.date;t.visits.push(v);if(!t.countries.includes(v.country))t.countries.push(v.country);});return trips;}
+function quizForeignTrips(){const visits=[];quizDateScopedPlaces().forEach(place=>{const date=getDateSortValue(place.date);if(!date)return;parseCoordsMulti(place.coords).forEach(point=>{const country=statsPointAreas(point,'countries')[0]||'';if(country&&country!=='Polska')visits.push({date,country,place});});});visits.sort((a,b)=>a.date-b.date);const trips=[];visits.forEach(v=>{let t=trips[trips.length-1];if(!t||v.date-t.lastDate>4*86400000){t={startDate:v.date,lastDate:v.date,visits:[],countries:[]};trips.push(t);}t.lastDate=v.date;t.visits.push(v);if(!t.countries.includes(v.country))t.countries.push(v.country);});return trips;}
 
 // ============================================================
 //  QUIZ 
@@ -1281,6 +1289,10 @@ let quizActive=false, quizScore=0, quizTotal=0, quizHighlights=[];
 let quizDateQuestionShare=(()=>{
     try{const raw=localStorage.getItem('quizDateQuestionShare');if(raw===null)return 25;const saved=Number(raw);return Number.isFinite(saved)?Math.max(0,Math.min(100,saved)):25;}
     catch(_){return 25;}
+})();
+let quizDateFilterYears=(()=>{
+    try{const saved=JSON.parse(localStorage.getItem('quizDateFilterYears')||'[]');return Array.isArray(saved)?[...new Set(saved.map(String))]:[];}
+    catch(_){return [];}
 })();
 const QUIZ_CATEGORY_DEFAULTS={regions:true,macroregions:true,voivodeships:true,countries:true,chronology:true};
 let quizEnabledCategories=(()=>{try{return {...QUIZ_CATEGORY_DEFAULTS,...JSON.parse(localStorage.getItem('quizEnabledCategories')||'{}')};}catch(_){return {...QUIZ_CATEGORY_DEFAULTS};}})();
@@ -1322,9 +1334,20 @@ function showQuizPlacesOnMap(places, showDetails = false){
     if(bounds.length>1)map.fitBounds(bounds,{padding:[60,60]});
     else if(bounds.length===1)map.setView(bounds[0],13);
 }
+function quizDateScopedPlaces(){
+    if(!quizDateFilterYears.length)return allPlaces;
+    const allowed=new Set(quizDateFilterYears);
+    return allPlaces.flatMap(place=>{
+        const dates=getPlaceDates(place);
+        const matching=dates.filter(value=>allowed.has(getDateYear(value)));
+        if(!matching.length)return [];
+        const currentDate=place.date&&allowed.has(getDateYear(place.date))?place.date:matching[0];
+        return [{...place,date:currentDate}];
+    });
+}
 function quizPlacesInArea(getArea,area){
     const groups=new Map();
-    allPlaces.forEach(place=>{
+    quizDateScopedPlaces().forEach(place=>{
         const points=parseCoordsMulti(place.coords||'').filter(point=>{const found=getArea(point);return Array.isArray(found)?found.includes(area):found===area;});
         if(!points.length)return;
         const key=place.name||place.displayName||String(place.recordId);
@@ -1343,7 +1366,7 @@ function quizPlacesInArea(getArea,area){
 
 function quizPlacesByCountry(){
     const groups=new Map();
-    allPlaces.forEach(place=>{
+    quizDateScopedPlaces().forEach(place=>{
         const countries=new Set(parseCoordsMulti(place.coords||'').map(quizCountryAt).filter(country=>country&&country!=='Polska'));
         countries.forEach(country=>{
             if(!groups.has(country))groups.set(country,[]);
@@ -1385,7 +1408,7 @@ async function nextQuizQuestion(){
     clearQuizHighlights();quizOverlay.classList.add('visible');quizTotal++;
     quizScoreEl.textContent='Pytanie '+quizTotal+' · Twój wynik: '+quizScore+'/'+(quizTotal-1);
     document.getElementById('info-content').innerHTML='<div style="text-align:center;padding:10px;color:#ecf0f1;font-weight:bold">Odpowiedz na pytanie na środku ekranu...</div>';
-    const dated=allPlaces.filter(p=>p.name&&p.date&&getDateSortValue(p.date));
+    const dated=quizDateScopedPlaces().filter(p=>p.name&&p.date&&getDateSortValue(p.date));
     if(kind==='voivodeship'||kind==='region'){
         const getArea=kind==='region'?quizRegionAt:quizVoivodeshipAt;
         const located=dated.map(place=>({place,area:quizAreaForPlace(place,getArea)})).filter(x=>x.area);
@@ -1588,7 +1611,7 @@ function nextClassicQuizQuestion(){
         </div>
     `;
 
-    const eligible=allPlaces.filter(p=>p.name&&p.date);
+    const eligible=quizDateScopedPlaces().filter(p=>p.name&&p.date&&getDateSortValue(p.date));
     if(eligible.length<3){quizQuestion.textContent='Za mało miejsc z datami.';return;}
 
     quizTotal++;
@@ -1597,9 +1620,10 @@ function nextClassicQuizQuestion(){
     const optionsCount = Math.random() < 0.5 ? 2 : 3;
     
     const qTypeRand = Math.random();
+    const availableYears=[...new Set(eligible.map(p=>getDateYear(p.date)).filter(Boolean))];
     let qType = 'earliest';
     if(qTypeRand > 0.33 && qTypeRand < 0.66) qType = 'latest';
-    else if(qTypeRand >= 0.66) qType = 'year';
+    else if(qTypeRand >= 0.66 && availableYears.length>1) qType = 'year';
 
     quizOptions.innerHTML='';
 
@@ -1741,7 +1765,7 @@ function setQuizBaseMapVisible(visible){
 }
 function startQuiz(){
     document.getElementById('quiz-next-map').classList.remove('visible');
-    quizActive=true; quizScore=0; quizTotal=0;
+    quizActive=true; document.body.classList.add('quiz-active'); quizScore=0; quizTotal=0;
     setQuizBaseMapVisible(false);
     document.getElementById('quiz-btn').classList.add('active');
     if(currentHighlight) { map.removeLayer(currentHighlight); currentHighlight = null; }
@@ -1750,7 +1774,8 @@ function startQuiz(){
 
 function closeQuiz(){
     document.getElementById('quiz-next-map').classList.remove('visible');
-    quizActive=false; 
+    quizActive=false;
+    document.body.classList.remove('quiz-active');
     quizOverlay.classList.remove('visible');
     document.getElementById('quiz-btn').classList.remove('active');
     clearQuizHighlights();
@@ -2105,6 +2130,34 @@ document.getElementById('stats-btn').addEventListener('click',async()=>{
       stopStatsYearAnimation();clearStatsMap();statsSetMapExpanded(false);statsSetBaseIconsVisible(true);
     }
 });
+function renderQuizDateFilterOptions(years){
+    const container=document.getElementById('quiz-year-filter-options');
+    if(!container)return;
+    const sorted=[...new Set(years.map(String))].sort((a,b)=>Number(b)-Number(a));
+    quizDateFilterYears=quizDateFilterYears.filter(year=>sorted.includes(year));
+    const selected=new Set(quizDateFilterYears);
+    const allSelected=selected.size===0;
+    container.innerHTML='<label><input type="checkbox" data-quiz-year-all '+(allSelected?'checked':'')+'> Cały okres</label>'+
+        sorted.map(year=>'<label><input type="checkbox" data-quiz-year="'+year+'" '+(selected.has(year)?'checked':'')+'> '+year+'</label>').join('');
+    const summary=document.getElementById('quiz-year-filter-summary');
+    const updateSummary=()=>{
+        if(summary)summary.textContent=quizDateFilterYears.length?'Wybrane lata: '+[...quizDateFilterYears].sort((a,b)=>Number(a)-Number(b)).join(', '):'Cały okres';
+    };
+    const persist=()=>{
+        try{localStorage.setItem('quizDateFilterYears',JSON.stringify(quizDateFilterYears));}catch(_){}
+        renderQuizDateFilterOptions(sorted);
+    };
+    const allInput=container.querySelector('[data-quiz-year-all]');
+    allInput.addEventListener('change',()=>{if(allInput.checked){quizDateFilterYears=[];persist();}});
+    container.querySelectorAll('[data-quiz-year]').forEach(input=>input.addEventListener('change',()=>{
+        const year=input.dataset.quizYear;
+        const values=new Set(quizDateFilterYears);
+        if(input.checked)values.add(year);else values.delete(year);
+        quizDateFilterYears=values.size===sorted.length?[]:[...values];
+        persist();
+    }));
+    updateSummary();
+}
 const quizSettingsPanel=document.getElementById('quiz-settings-panel');
 const quizDateShareInput=document.getElementById('quiz-date-share');
 const quizDateShareValue=document.getElementById('quiz-date-share-value');
