@@ -987,7 +987,7 @@ document.querySelectorAll('.color-swatch').forEach(sw=>{
 });
 
 // Geografia quizu: urzędowe granice PRG, granice państw Natural Earth i regiony z karty panstwamiasta.
-let quizGeoPromise=null, quizRegions=[], quizVoivodeships=[], quizCountries=[], quizMacroregions=[], quizMacroregionsPromise=null;
+let quizGeoPromise=null, quizBaseGeoPromise=null, quizRegionsPromise=null, quizRegions=[], quizVoivodeships=[], quizCountries=[], quizMacroregions=[], quizMacroregionsPromise=null;
 function quizRegionAliases(raw){
     return [...new Set(String(raw||'').replace(/\r/g,'\n').split(/[;,|\n]+/).flatMap(part=>part.split('/')).map(name=>name.trim()).filter(Boolean))];
 }
@@ -1069,23 +1069,31 @@ async function loadQuizMacroregions(){
     })().catch(error=>{quizMacroregions=[];console.warn('Makroregiony przyrodnicze (PGI-PIB):',error);return [];});
     return quizMacroregionsPromise;
 }
-async function loadQuizGeography(){
-    if(quizGeoPromise)return quizGeoPromise;
-    quizGeoPromise=(async()=>{
+async function loadStatsGeography(){
+    if(quizBaseGeoPromise)return quizBaseGeoPromise;
+    quizBaseGeoPromise=(async()=>{
         await Promise.all([
             quizFetchFeatures('https://ogcapi.geoportal.gov.pl/res/ims/maps/PRG/apiFeatures/collections/GranicaWojewodztwa/items?f=json&limit=100').then(x=>quizVoivodeships=x).catch(e=>console.warn('PRG:',e)),
             quizFetchFeatures('https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_admin_0_countries.geojson').then(x=>quizCountries=x).catch(e=>console.warn('Granice państw:',e)),
-            (async()=>{
-                const r=await fetch('https://docs.google.com/spreadsheets/d/1TmRHJDv6IMlGwg761JV50M8vS4zXTdWBtjDziAleSQI/gviz/tq?tqx=out:csv&sheet=panstwamiasta');
-                if(!r.ok)throw Error('HTTP '+r.status);
-                quizRegions=quizParseCSV(await r.text()).slice(1).map(row=>{
-                    const raw=String(row[2]||'').trim();
-                    return {points:parseCoordsMulti(String(row[1]||'')),region:raw,aliases:quizRegionAliases(raw)};
-                }).filter(row=>row.points.length&&row.aliases.length);
-            })().catch(e=>console.warn('Regiony:',e)),
-            loadQuizMacroregions()
         ]);
     })();
+    return quizBaseGeoPromise;
+}
+async function loadStatsRegions(){
+    if(quizRegionsPromise)return quizRegionsPromise;
+    quizRegionsPromise=(async()=>{
+        const r=await fetch('https://docs.google.com/spreadsheets/d/1TmRHJDv6IMlGwg761JV50M8vS4zXTdWBtjDziAleSQI/gviz/tq?tqx=out:csv&sheet=panstwamiasta');
+        if(!r.ok)throw Error('HTTP '+r.status);
+        quizRegions=quizParseCSV(await r.text()).slice(1).map(row=>{
+            const raw=String(row[2]||'').trim();
+            return {points:parseCoordsMulti(String(row[1]||'')),region:raw,aliases:quizRegionAliases(raw)};
+        }).filter(row=>row.points.length&&row.aliases.length);
+    })().catch(error=>{quizRegions=[];quizRegionsPromise=null;console.warn('Regiony:',error);throw error;});
+    return quizRegionsPromise;
+}
+async function loadQuizGeography(){
+    if(quizGeoPromise)return quizGeoPromise;
+    quizGeoPromise=(async()=>{await Promise.all([loadStatsGeography(),loadStatsRegions(),loadQuizMacroregions()]);})();
     return quizGeoPromise;
 }
 // Geometria regionów: ten sam algorytm Voronoi i przycinanie do granicy Polski
@@ -1192,7 +1200,10 @@ async function showQuizAnswerRegions(names){
         if(bounds.length)map.fitBounds(bounds,{padding:[35,35],maxZoom:7});
     }catch(error){console.warn('Nie udało się narysować regionów w quizie:',error);}
 }
+const quizRegionPointCache=new Map();
 function quizRegionNamesAt(p){
+    const cacheKey=Number(p.lat).toFixed(5)+','+Number(p.lng).toFixed(5);
+    if(quizRegionPointCache.has(cacheKey))return quizRegionPointCache.get(cacheKey);
     let nearest=Infinity;
     const matches=[];
     quizRegions.forEach(row=>(row.points||[]).forEach(q=>{
@@ -1200,7 +1211,10 @@ function quizRegionNamesAt(p){
         if(d<nearest-2){nearest=d;matches.length=0;matches.push(row);}
         else if(d<=nearest+2)matches.push(row);
     }));
-    return [...new Set(matches.flatMap(row=>row.aliases||quizRegionAliases(row.region)))];
+    const result=[...new Set(matches.flatMap(row=>row.aliases||quizRegionAliases(row.region)))];
+    if(quizRegionPointCache.size>20000)quizRegionPointCache.clear();
+    quizRegionPointCache.set(cacheKey,result);
+    return result;
 }
 function quizRegionAt(p){return quizRegionNamesAt(p)[0]||'';}
 function quizRegionAliasesForName(name){
@@ -1836,16 +1850,16 @@ function statsSetMapExpanded(expanded){
 function statsBuildBreakdown(year){
  const records=statsRecordsForYear(year);
  const voivodeshipCounts=statsAreaCounts(records,'voivodeships');
- const macroregionCounts=statsAreaCounts(records,'macroregions');
+ const macroregionCounts=quizMacroregions.length?statsAreaCounts(records,'macroregions'):new Map();
  const countryCounts=statsAreaCounts(records,'countries');
  const foreignCountries=new Set([...countryCounts.keys()].filter(name=>name!=='Polska'));
- const regionCounts=new Map(),albumMap=new Map();
+ const regionCounts=quizRegions.length?new Map():new Map(),albumMap=new Map();
  records.forEach(place=>{
   const regions=new Set(),countriesForAlbum=new Set();
   parseCoordsMulti(place.coords||'').forEach(point=>{
    const country=quizCountryAt(point);
    if(country)countriesForAlbum.add(country);
-   quizRegionNamesAt(point).forEach(region=>regions.add(region));
+   if(quizRegions.length)quizRegionNamesAt(point).forEach(region=>regions.add(region));
   });
   regions.forEach(region=>regionCounts.set(region,(regionCounts.get(region)||0)+1));
   (place.albums||[]).forEach(album=>{
@@ -1897,7 +1911,7 @@ async function renderTravelStats(){
  if(panel.dataset.ready==='true'){panel.classList.add('visible');return;}
  clearStatsMap();
  panel.innerHTML='<div class="loader"><i class="fas fa-spinner fa-spin"></i> Przygotowanie statystyk…</div>';
- await loadQuizGeography();
+ await loadStatsGeography();
  const years=[...new Set(allPlaces.flatMap(place=>getPlaceDates(place).map(getDateYear).filter(Boolean)))].sort((a,b)=>Number(a)-Number(b));
  const earliestYear=years[0]||'—',latestYear=years[years.length-1]||'—';
  const yearOptions=['<option value="all">Cały okres</option>',...years.map(year=>'<option value="'+year+'">'+year+'</option>')].join('');
@@ -1928,8 +1942,8 @@ async function renderTravelStats(){
  <div class="stats-categories">
   <details open><summary>Kraje poza Polską <span id="stats-country-total">${foreignCountries.size} krajów</span></summary><div class="stats-category-body"><p>Lista krajów rozpoznanych na podstawie współrzędnych GPS. Liczba oznacza wpisy wizyt, które mają co najmniej jeden punkt GPS w danym kraju.</p><div id="stats-country-list">${statsRankListHTML(countryRows)}</div>${mapButton('countries','Kraje')}</div></details>
   <details><summary>Województwa Polski <span id="stats-voiv-total">${voivRows.length} odwiedzonych</span></summary><div class="stats-category-body"><p>Liczba wpisów wizyt przypisanych do województwa. Wpis z kilkoma współrzędnymi liczy się raz w każdym województwie, w którym ma punkt.</p><div id="stats-voiv-list">${statsRankListHTML(voivRows)}</div>${mapButton('voivodeships','Województwa')}</div></details>
-  <details><summary>Makroregiony przyrodnicze <span id="stats-macro-total">${macroRows.length} odwiedzonych</span></summary><div class="stats-category-body"><p>Liczba wpisów wizyt przypisanych do makroregionu na podstawie GPS.</p><div id="stats-macro-list">${statsRankListHTML(macroRows)}</div>${mapButton('macroregions','Makroregiony')}</div></details>
-  <details><summary>Regiony z arkusza <span id="stats-region-total">${regionRows.length} odwiedzonych</span></summary><div class="stats-category-body"><p>Liczba wpisów wizyt przypisanych do regionu z arkusza; alternatywne nazwy tego samego obszaru są łączone.</p><div id="stats-region-list">${statsRankListHTML(regionRows)}</div>${mapButton('regions','Regiony')}</div></details>
+  <details id="stats-macro-details"><summary>Makroregiony przyrodnicze <span id="stats-macro-total">Dane do wczytania</span></summary><div class="stats-category-body"><p>Liczba wpisów wizyt przypisanych do makroregionu na podstawie GPS.</p><div id="stats-macro-list"><p class="stats-note">Dane zostaną pobrane po rozwinięciu tej sekcji.</p></div>${mapButton('macroregions','Makroregiony')}</div></details>
+  <details id="stats-region-details"><summary>Regiony z arkusza <span id="stats-region-total">Dane do wczytania</span></summary><div class="stats-category-body"><p>Liczba wpisów wizyt przypisanych do regionu z arkusza; alternatywne nazwy tego samego obszaru są łączone.</p><div id="stats-region-list"><p class="stats-note">Dane zostaną pobrane po rozwinięciu tej sekcji.</p></div>${mapButton('regions','Regiony')}</div></details>
   <details><summary>Albumy fotograficzne <span id="stats-album-total">${albumMap.size} albumów</span></summary><div class="stats-category-body"><p>Jednostką jest unikalny URL albumu. Klasyfikacja na podstawie krajów rozpoznanych z GPS wpisów powiązanych z albumem.</p><div id="stats-album-types" class="stats-overview stats-album-types"><div><b>${albumTypes.foreign}</b><span>Zagranica · ${percent(albumTypes.foreign)}%</span></div><div><b>${albumTypes.poland}</b><span>Polska · ${percent(albumTypes.poland)}%</span></div><div><b>${albumTypes.mixed}</b><span>Mieszane · ${percent(albumTypes.mixed)}%</span></div><div><b>${albumTypes.unknown}</b><span>Bez klasyfikacji</span></div></div><p id="stats-album-classified-note" class="stats-note">Procenty dotyczą ${classified} sklasyfikowanych albumów.</p></div></details>
   <details><summary>Aktywność w latach i tagi <span>${earliestYear}–${latestYear}</span></summary><div class="stats-category-body"><p>Porównanie liczby wpisów z tagiem „wakacje” i wpisów z innymi tagami. Jeden wpis może wystąpić w obu grupach.</p><div class="stats-year-filter"><label>Od <select id="stats-year-from" class="menu-select">${years.map(y=>'<option>'+y+'</option>').join('')}</select></label><label>Do <select id="stats-year-to" class="menu-select">${years.map(y=>'<option>'+y+'</option>').join('')}</select></label></div><div id="stats-year-tags">${annualRows.map(([year,value])=>'<div class="stats-year-row" data-year="'+year+'"><b>'+year+'</b><div class="stats-year-bars"><div class="stats-year-line"><span>Wakacje</span><i style="--bar-width:'+value.vacation/maxAnnual*100+'%"></i><b>'+value.vacation+'</b></div><div class="stats-year-line"><span>Inne tagi</span><i style="--bar-width:'+value.other/maxAnnual*100+'%"></i><b>'+value.other+'</b></div></div><small>'+value.total+' wpisów łącznie</small></div>').join('')}</div></div></details>
  </div>
@@ -1960,8 +1974,32 @@ async function renderTravelStats(){
   document.getElementById('stats-map-unit').textContent='Jednostka: wpisy wizyt przypisane do regionu';
   return counts;
  }
+ const regionDetails=document.getElementById('stats-region-details');
+ regionDetails.addEventListener('toggle',async()=>{
+  if(!regionDetails.open||quizRegions.length)return;
+  const list=document.getElementById('stats-region-list');list.innerHTML='<p class="stats-note">Pobieranie danych regionów…</p>';
+  try{await loadStatsRegions();statsUpdateBreakdown(yearSelect.value);}
+  catch(error){list.innerHTML='<p class="stats-note">Nie udało się pobrać danych regionów.</p>';}
+ });
+ const macroDetails=document.getElementById('stats-macro-details');
+ macroDetails.addEventListener('toggle',async()=>{
+  if(!macroDetails.open||quizMacroregions.length)return;
+  const list=document.getElementById('stats-macro-list');
+  list.innerHTML='<p class="stats-note">Pobieranie danych makroregionów…</p>';
+  await loadQuizMacroregions();
+  statsUpdateBreakdown(yearSelect.value);
+  if(!quizMacroregions.length)list.innerHTML='<p class="stats-note">Nie udało się pobrać geometrii makroregionów.</p>';
+ });
  document.querySelectorAll('[data-stats-map]').forEach(button=>button.addEventListener('click',async()=>{
   activeMapMode=button.dataset.statsMap;
+  if(activeMapMode==='regions'&&!quizRegions.length){
+   const list=document.getElementById('stats-region-list');if(list)list.innerHTML='<p class="stats-note">Pobieranie danych regionów…</p>';
+   try{await loadStatsRegions();statsUpdateBreakdown(yearSelect.value);}catch(error){if(list)list.innerHTML='<p class="stats-note">Nie udało się pobrać danych regionów.</p>';return;}
+  }
+  if(activeMapMode==='macroregions'&&!quizMacroregions.length){
+   const list=document.getElementById('stats-macro-list');if(list)list.innerHTML='<p class="stats-note">Pobieranie danych makroregionów…</p>';
+   await loadQuizMacroregions();statsUpdateBreakdown(yearSelect.value);
+  }
   const mapView=document.getElementById('stats-map-view-controls');
   if(mapView)mapView.remove();
   statsOpenMapView(activeMapMode,yearSelect.value,draw,drawRegions);
@@ -2003,7 +2041,13 @@ function statsOpenMapView(mode,year,drawStandard,drawRegions){
  }
  yearControl.addEventListener('change',render);
  document.getElementById('stats-map-hide-icons').addEventListener('change',event=>{statsIconsHidden=event.target.checked;statsSetBaseIconsVisible(!statsIconsHidden);});
- document.getElementById('stats-map-back').addEventListener('click',()=>{yearSelect.value=yearControl.value;statsUpdateBreakdown(yearSelect.value);controls.remove();statsSetMapExpanded(false);panel.classList.add('visible');setTimeout(()=>map.invalidateSize(),100);});
+ document.getElementById('stats-map-back').addEventListener('click',()=>{
+  const panelYearSelect=document.getElementById('stats-map-year');
+  if(panelYearSelect)panelYearSelect.value=yearControl.value;
+  statsUpdateBreakdown(yearControl.value);
+  controls.remove();statsSetMapExpanded(false);panel.classList.add('visible');
+  setTimeout(()=>map.invalidateSize(),100);
+ });
  document.getElementById('stats-map-view-size').addEventListener('click',()=>{statsSetMapExpanded(false);document.getElementById('stats-map-view-size').textContent='⛶ Powiększ mapę';document.getElementById('stats-map-view-size').onclick=()=>{statsSetMapExpanded(true);document.getElementById('stats-map-view-size').textContent='⤢ Zmniejsz mapę';};});
  render();
 }
