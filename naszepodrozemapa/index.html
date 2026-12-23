@@ -1140,11 +1140,12 @@ async function loadStatsGeography(){
 async function loadStatsRegions(){
     if(quizRegionsPromise)return quizRegionsPromise;
     quizRegionsPromise=(async()=>{
+        const boundary=await loadQuizRegionBoundary();
         const r=await fetch('https://docs.google.com/spreadsheets/d/1TmRHJDv6IMlGwg761JV50M8vS4zXTdWBtjDziAleSQI/gviz/tq?tqx=out:csv&sheet=panstwamiasta');
         if(!r.ok)throw Error('HTTP '+r.status);
         quizRegions=quizParseCSV(await r.text()).slice(1).map(row=>{
             const raw=String(row[2]||'').trim();
-            return {points:parseCoordsMulti(String(row[1]||'')),region:raw,aliases:quizRegionAliases(raw)};
+            return {points:parseCoordsMulti(String(row[1]||'')).filter(point=>quizPointInGeometry([point.lng,point.lat],boundary)),region:raw,aliases:quizRegionAliases(raw)};
         }).filter(row=>row.points.length&&row.aliases.length);
     })().catch(error=>{quizRegions=[];quizRegionsPromise=null;console.warn('Regiony:',error);throw error;});
     return quizRegionsPromise;
@@ -1156,19 +1157,21 @@ async function loadQuizGeography(){
 }
 // Geometria regionów: ten sam algorytm Voronoi i przycinanie do granicy Polski
 // co w prostodocelu.racibo.pl. Punkty i przypisania regionów pochodzą z karty panstwamiasta.
-let quizRegionBoundaryPromise=null, quizRegionCellsByName=null, quizRegionRenderRequestId=0;
+let quizRegionBoundaryPromise=null, quizRegionBoundaryGeometry=null, quizRegionCellsByName=null, quizRegionRenderRequestId=0;
 const QUIZ_REGION_BOUNDS={south:48.8,north:55.2,west:13.8,east:24.4};
 function quizRegionColor(name){
     let hash=0;for(let i=0;i<String(name).length;i++)hash=((hash<<5)-hash+String(name).charCodeAt(i))|0;
     return 'hsl('+Math.abs(hash)%360+',68%,58%)';
 }
 async function loadQuizRegionBoundary(){
+    if(quizRegionBoundaryGeometry)return quizRegionBoundaryGeometry;
     if(quizRegionBoundaryPromise)return quizRegionBoundaryPromise;
     quizRegionBoundaryPromise=(async()=>{
         const r=await fetch('poland-boundary.geojson');
         if(!r.ok)throw Error('Nie udało się pobrać granicy Polski.');
         const f=await r.json(),g=f&&f.geometry;
         if(!g||!['Polygon','MultiPolygon'].includes(g.type)||!Array.isArray(g.coordinates))throw Error('Nieprawidłowa geometria granicy Polski.');
+        quizRegionBoundaryGeometry=g;
         return g;
     })();
     try{return await quizRegionBoundaryPromise;}finally{quizRegionBoundaryPromise=null;}
@@ -1260,6 +1263,8 @@ async function showQuizAnswerRegions(names){
 }
 const quizRegionPointCache=new Map();
 function quizRegionNamesAt(p){
+    // Nie przypisuj zagranicznych punktów do najbliższego polskiego regionu.
+    if(!quizRegionBoundaryGeometry||!quizPointInGeometry([p.lng,p.lat],quizRegionBoundaryGeometry))return [];
     const cacheKey=Number(p.lat).toFixed(5)+','+Number(p.lng).toFixed(5);
     if(quizRegionPointCache.has(cacheKey))return quizRegionPointCache.get(cacheKey);
     let nearest=Infinity;
