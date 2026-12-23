@@ -997,7 +997,8 @@ document.querySelectorAll('.color-swatch').forEach(sw=>{
 // Geografia quizu: urzędowe granice PRG, granice państw Natural Earth i regiony z karty panstwamiasta.
 let quizGeoPromise=null, quizBaseGeoPromise=null, quizRegionsPromise=null, quizRegions=[], quizVoivodeships=[], quizCountries=[], quizMacroregions=[], quizMacroregionsPromise=null;
 function quizRegionAliases(raw){
-    return [...new Set(String(raw||'').replace(/\r/g,'\n').split(/[;,|\n]+/).flatMap(part=>part.split('/')).map(name=>name.trim()).filter(Boolean))];
+    // Każda nazwa w komórce jest osobnym regionem; ukośnik nie oznacza synonimów.
+    return [...new Set(String(raw||'').replace(/\r/g,'\n').split(/[;,|/\n]+/).map(name=>name.trim()).filter(Boolean))];
 }
 function quizPointInRing(point,ring){let inside=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const a=ring[i],b=ring[j];if(((a[1]>point[1])!==(b[1]>point[1]))&&(point[0]<(b[0]-a[0])*(point[1]-a[1])/(b[1]-a[1])+a[0]))inside=!inside;}return inside;}
 const quizGeometryBoundsCache=new WeakMap();
@@ -1421,7 +1422,7 @@ async function nextQuizQuestion(){
         const target=located[Math.floor(Math.random()*located.length)];
         const answer=target.area;
         const allAreas=[...new Set((kind==='region'
-            ? quizRegions.map(x=>x.region)
+            ? quizRegions.flatMap(row=>row.aliases||quizRegionAliases(row.region))
             : quizVoivodeships.map(x=>x.properties.nazwaJednostki||x.properties.NAZWA||x.properties.nazwa||'')
         ).map(x=>String(x||'').trim()).filter(Boolean))];
         const distractors=sample(allAreas.filter(x=>x!==answer),2);
@@ -1448,11 +1449,8 @@ async function nextQuizQuestion(){
             ? quizPlacesInArea(quizRegionNamesAt,area)
             : quizPlacesInArea(quizVoivodeshipsAt,area);
         const yes=areaPlaces.length>0;
-        const aliases=kind==='region-presence'?quizRegionAliasesForName(area):[];
         const question=kind==='region-presence'
-            ? (aliases.length>1
-                ? 'Czy byliście kiedyś w miejscu, którego region bywa nazywany: <span style="color:#3498db">'+aliases.join(' / ')+'</span>?'
-                : 'Czy kiedykolwiek byliście w regionie <span style="color:#3498db">'+area+'</span>?')
+            ? 'Czy kiedykolwiek byliście w regionie <span style="color:#3498db">'+area+'</span>?'
             : 'Czy kiedykolwiek byliście w województwie <span style="color:#3498db">'+quizVoivodeshipLocative(area)+'</span>?';
         quizQuestion.innerHTML='<strong>'+question+'</strong>';
         [{value:'yes',label:'Tak'},{value:'no',label:'Nie'}].forEach(option=>{
@@ -1463,7 +1461,7 @@ async function nextQuizQuestion(){
                 const feedback=isCorrect
                     ? '<span style="color:#2ecc71;font-weight:bold">Dobrze!</span> Poprawna odpowiedź: <b>'+(yes?'Tak':'Nie')+'</b>.'
                     : '<span style="color:#e74c3c;font-weight:bold">Nie tym razem.</span> Poprawna odpowiedź: <b>'+(yes?'Tak':'Nie')+'</b>.';
-                const details='<div>'+(kind==='region-presence'?'Określenie regionu: ':'Województwo: ')+'<b>'+(aliases.length>1?aliases.join(' / '):area)+'</b></div><div>'+(yes?'Znaleziono zapisane miejsca w tym obszarze: <b>'+areaPlaces.length+'</b>.':'W danych nie ma zapisanej wizyty w tym obszarze.')+'</div>'+(aliases.length>1?'<div style="margin-top:6px;color:#bdc3c7;font-size:12px">W arkuszu te nazwy są przypisane do tych samych współrzędnych — to alternatywne określenia jednego miejsca, a nie osobne obszary.</div>':'');
+                const details='<div>'+(kind==='region-presence'?'Region: ':'Województwo: ')+'<b>'+area+'</b></div><div>'+(yes?'Znaleziono zapisane miejsca w tym obszarze: <b>'+areaPlaces.length+'</b>.':'W danych nie ma zapisanej wizyty w tym obszarze.')+'</div>';
                 finishAnswer(isCorrect,feedback,details,areaPlaces,kind==='region-presence'?[area]:[],kind==='voivodeship-presence'?[area]:[]);
             });
             quizOptions.appendChild(button);
@@ -2008,7 +2006,7 @@ async function renderTravelStats(){
   <details open><summary>Kraje poza Polską <span id="stats-country-total">${foreignCountries.size} krajów</span></summary><div class="stats-category-body"><p>Lista krajów rozpoznanych na podstawie współrzędnych GPS. Liczba oznacza wpisy wizyt, które mają co najmniej jeden punkt GPS w danym kraju.</p><div id="stats-country-list">${statsRankListHTML(countryRows)}</div>${mapButton('countries','Kraje')}</div></details>
   <details><summary>Województwa Polski <span id="stats-voiv-total">${voivRows.length} odwiedzonych</span></summary><div class="stats-category-body"><p>Liczba wpisów wizyt przypisanych do województwa. Wpis z kilkoma współrzędnymi liczy się raz w każdym województwie, w którym ma punkt.</p><div id="stats-voiv-list">${statsRankListHTML(voivRows)}</div>${mapButton('voivodeships','Województwa')}</div></details>
   <details id="stats-macro-details"><summary>Makroregiony przyrodnicze <span id="stats-macro-total">Dane do wczytania</span></summary><div class="stats-category-body"><p>Liczba wpisów wizyt przypisanych do makroregionu na podstawie GPS.</p><div id="stats-macro-list"><p class="stats-note">Dane zostaną pobrane po rozwinięciu tej sekcji.</p></div>${mapButton('macroregions','Makroregiony')}</div></details>
-  <details id="stats-region-details"><summary>Regiony z arkusza <span id="stats-region-total">Dane do wczytania</span></summary><div class="stats-category-body"><p>Liczba wpisów wizyt przypisanych do regionu z arkusza; alternatywne nazwy tego samego obszaru są łączone.</p><div id="stats-region-list"><p class="stats-note">Dane zostaną pobrane po rozwinięciu tej sekcji.</p></div>${mapButton('regions','Regiony')}</div></details>
+  <details id="stats-region-details"><summary>Regiony z arkusza <span id="stats-region-total">Dane do wczytania</span></summary><div class="stats-category-body"><p>Liczba wpisów wizyt przypisanych do pojedynczych nazw regionów z arkusza. Nazwy rozdzielone ukośnikiem są liczone osobno.</p><div id="stats-region-list"><p class="stats-note">Dane zostaną pobrane po rozwinięciu tej sekcji.</p></div>${mapButton('regions','Regiony')}</div></details>
   <details><summary>Albumy fotograficzne <span id="stats-album-total">${albumMap.size} albumów</span></summary><div class="stats-category-body"><p>Jednostką jest unikalny URL albumu. Klasyfikacja na podstawie krajów rozpoznanych z GPS wpisów powiązanych z albumem.</p><div id="stats-album-types" class="stats-overview stats-album-types"><div><b>${albumTypes.foreign}</b><span>Zagranica · ${percent(albumTypes.foreign)}%</span></div><div><b>${albumTypes.poland}</b><span>Polska · ${percent(albumTypes.poland)}%</span></div><div><b>${albumTypes.mixed}</b><span>Mieszane · ${percent(albumTypes.mixed)}%</span></div><div><b>${albumTypes.unknown}</b><span>Bez klasyfikacji</span></div></div><p id="stats-album-classified-note" class="stats-note">Procenty dotyczą ${classified} sklasyfikowanych albumów.</p></div></details>
   <details><summary>Aktywność w latach i tagi <span>${earliestYear}–${latestYear}</span></summary><div class="stats-category-body"><p>Porównanie liczby wpisów z tagiem „wakacje” i wpisów z innymi tagami. Jeden wpis może wystąpić w obu grupach.</p><div class="stats-year-filter"><label>Od <select id="stats-year-from" class="menu-select">${years.map(y=>'<option>'+y+'</option>').join('')}</select></label><label>Do <select id="stats-year-to" class="menu-select">${years.map(y=>'<option>'+y+'</option>').join('')}</select></label></div><div id="stats-year-tags">${annualRows.map(([year,value])=>'<div class="stats-year-row" data-year="'+year+'"><b>'+year+'</b><div class="stats-year-bars"><div class="stats-year-line"><span>Wakacje</span><i style="--bar-width:'+value.vacation/maxAnnual*100+'%"></i><b>'+value.vacation+'</b></div><div class="stats-year-line"><span>Inne tagi</span><i style="--bar-width:'+value.other/maxAnnual*100+'%"></i><b>'+value.other+'</b></div></div><small>'+value.total+' wpisów łącznie</small></div>').join('')}</div></div></details>
  </div>
