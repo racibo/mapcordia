@@ -1223,7 +1223,7 @@ async function showQuizAnswerRegions(names){
                 quizHighlights.push(layer);ring.forEach(point=>bounds.push(point));
             });
             quizRegionOuterSegments(rings).forEach(segment=>{
-                const layer=L.polyline(segment,{color,weight:2,opacity:.95,dashArray:'5,3',lineJoin:'round'}).addTo(map);
+                const layer=L.polyline(segment,{color:'#17212b',weight:3,opacity:1,lineCap:'round',lineJoin:'round'}).addTo(map);
                 quizHighlights.push(layer);
             });
         });
